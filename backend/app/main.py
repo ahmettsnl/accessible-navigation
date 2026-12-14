@@ -4,6 +4,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.db.session import engine
 from app.api.areas import router as areas_router
+from app.api.buildings import router as buildings_router
+from app.api.floors import router as floors_router
 
 app = FastAPI(
     title="Accessible Navigation API",
@@ -12,6 +14,8 @@ app = FastAPI(
 )
 
 app.include_router(areas_router)
+app.include_router(buildings_router)
+app.include_router(floors_router)
 
 
 @app.get("/")
