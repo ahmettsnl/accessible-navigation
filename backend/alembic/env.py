@@ -42,7 +42,7 @@ def run_migrations_online() -> None:
             connection=connection,
             target_metadata=target_metadata,
             include_object=include_object,
-        )
+)
 
         with context.begin_transaction():
             context.run_migrations()

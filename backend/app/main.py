@@ -6,7 +6,8 @@ from app.db.session import engine
 from app.api.areas import router as areas_router
 from app.api.buildings import router as buildings_router
 from app.api.floors import router as floors_router
-
+from app.api.nodes import router as nodes_router
+from app.api.edges import router as edges_router
 app = FastAPI(
     title="Accessible Navigation API",
     description="Backend API for accessible navigation and route planning.",
@@ -16,6 +17,8 @@ app = FastAPI(
 app.include_router(areas_router)
 app.include_router(buildings_router)
 app.include_router(floors_router)
+app.include_router(nodes_router)
+app.include_router(edges_router)
 
 
 @app.get("/")
