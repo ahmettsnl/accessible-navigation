@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from app.models.edge import Edge
 from app.models.node import Node
 from app.schemas.edge import EdgeCreate
+from app.services.navigation_service import validate_connection
 
 
 def get_edges(db: Session, node_id: int | None = None):
@@ -54,6 +55,13 @@ def create_edge(db: Session, data: EdgeCreate):
             status_code=400,
             detail="Both nodes must be active"
         )
+
+    validate_connection(
+    db,
+    start_node,
+    end_node,
+    data.edge_type
+)
 
     existing_edge = db.scalars(
         select(Edge).where(

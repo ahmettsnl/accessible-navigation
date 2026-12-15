@@ -15,8 +15,7 @@ class RouteRequest(BaseModel):
 
     profile: MobilityProfile = "standard"
 
-    preferences: AccessibilityPreferences | None = None
-
+    preferences: AccessibilityPreferences | None = None  
 
 class RouteStep(BaseModel):
 
@@ -34,6 +33,23 @@ class RouteStep(BaseModel):
 
     wheelchair_accessible: bool | None
 
+    connection_type: str
+
+class RouteLocation(BaseModel):
+    node_id: int
+    name: str
+    node_type: str
+    location_type: str
+    area_id: int
+    building_id: int | None = None
+    building_name: str | None = None
+    floor_id: int | None = None
+    floor_name: str | None = None
+    floor_level: int | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    x: float | None = None
+    y: float | None = None  
 
 class RouteResponse(BaseModel):
 
@@ -52,3 +68,5 @@ class RouteResponse(BaseModel):
     node_ids: list[int]
 
     steps: list[RouteStep]
+
+    locations: list[RouteLocation]

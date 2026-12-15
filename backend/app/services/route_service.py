@@ -2,6 +2,9 @@
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.services.location_service import get_route_locations
+from app.services.navigation_service import get_connection_type
+
 from app.models.node import Node
 from app.models.area import Area
 
@@ -83,6 +86,32 @@ def calculate_route(
             detail="No suitable route found"
         )
 
+    
+    locations = get_route_locations(
+        db,
+        result["node_ids"]
+    )
+
+    location_map = {
+        location.node_id: location
+        for location in locations
+    }
+
+    for step in result["steps"]:
+
+        start_location = location_map[
+            step["start_node_id"]
+        ]
+
+        end_location = location_map[
+            step["end_node_id"]
+        ]
+
+        step["connection_type"] = get_connection_type(
+            start_location,
+            end_location
+        )
+
     return RouteResponse(
         start_node_id=data.start_node_id,
         end_node_id=data.end_node_id,
@@ -91,5 +120,7 @@ def calculate_route(
         total_distance=result["total_distance"],
         total_cost=result["total_cost"],
         node_ids=result["node_ids"],
-        steps=result["steps"]
+        steps=result["steps"],
+        locations=locations
     )
+
