@@ -5,12 +5,30 @@ from sqlalchemy.orm import Session
 from app.models.node import Node
 from app.models.edge import Edge
 
+from app.schemas.accessibility import (
+    AccessibilityPreferences,
+    MobilityProfile
+)
+
+from app.services.accessibility_service import (
+    get_accessibility_preferences
+)
+
+from app.services.cost_service import calculate_edge_cost
+
 
 def build_graph(
     db: Session,
     area_id: int,
-    profile: str = "standard"
+    profile: MobilityProfile = "standard",
+    custom_preferences: AccessibilityPreferences | None = None
 ):
+
+    preferences = get_accessibility_preferences(
+        profile,
+        custom_preferences
+    )
+
     nodes = db.scalars(
         select(Node).where(
             Node.area_id == area_id,
@@ -34,16 +52,19 @@ def build_graph(
 
     for edge in edges:
 
-        if profile == "wheelchair":
-            if edge.edge_type == "stairs":
-                continue
+        cost = calculate_edge_cost(
+            edge,
+            profile,
+            preferences
+        )
 
-            if edge.wheelchair_accessible is not True:
-                continue
+        if cost is None:
+            continue
 
         graph[edge.start_node_id].append({
             "neighbor": edge.end_node_id,
             "distance": edge.distance,
+            "cost": cost,
             "edge": edge
         })
 
@@ -51,6 +72,7 @@ def build_graph(
             graph[edge.end_node_id].append({
                 "neighbor": edge.start_node_id,
                 "distance": edge.distance,
+                "cost": cost,
                 "edge": edge
             })
 

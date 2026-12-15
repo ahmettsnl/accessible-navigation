@@ -7,83 +7,97 @@ def dijkstra(
     start_node_id: int,
     end_node_id: int
 ):
+
     if start_node_id not in graph:
         return None
 
     if end_node_id not in graph:
         return None
 
-    distances = {
+    costs = {
         node_id: float("inf")
         for node_id in graph
     }
 
     previous = {}
 
-    distances[start_node_id] = 0
+    costs[start_node_id] = 0
 
     queue = [(0, start_node_id)]
 
     while queue:
-        current_distance, current_node = heapq.heappop(queue)
 
-        if current_distance > distances[current_node]:
+        current_cost, current_node = heapq.heappop(queue)
+
+        if current_cost > costs[current_node]:
             continue
 
         if current_node == end_node_id:
             break
 
         for connection in graph[current_node]:
+
             neighbor = connection["neighbor"]
 
-            new_distance = (
-                current_distance + connection["distance"]
+            new_cost = (
+                current_cost + connection["cost"]
             )
 
-            if new_distance < distances[neighbor]:
-                distances[neighbor] = new_distance
+            if new_cost < costs[neighbor]:
+
+                costs[neighbor] = new_cost
 
                 previous[neighbor] = {
                     "node": current_node,
-                    "edge": connection["edge"]
+                    "edge": connection["edge"],
+                    "cost": connection["cost"]
                 }
 
                 heapq.heappush(
                     queue,
-                    (new_distance, neighbor)
+                    (new_cost, neighbor)
                 )
 
-    if distances[end_node_id] == float("inf"):
+    if costs[end_node_id] == float("inf"):
         return None
 
     node_ids = [end_node_id]
     steps = []
 
+    total_distance = 0.0
+
     current_node = end_node_id
 
     while current_node != start_node_id:
+
         connection = previous[current_node]
 
         edge = connection["edge"]
+
         previous_node = connection["node"]
+
+        total_distance += edge.distance
 
         steps.append({
             "edge_id": edge.id,
             "start_node_id": previous_node,
             "end_node_id": current_node,
             "distance": edge.distance,
+            "cost": connection["cost"],
             "edge_type": edge.edge_type,
             "wheelchair_accessible": edge.wheelchair_accessible
         })
 
         current_node = previous_node
+
         node_ids.append(current_node)
 
     node_ids.reverse()
     steps.reverse()
 
     return {
-        "total_distance": distances[end_node_id],
+        "total_distance": round(total_distance, 4),
+        "total_cost": round(costs[end_node_id], 4),
         "node_ids": node_ids,
         "steps": steps
     }

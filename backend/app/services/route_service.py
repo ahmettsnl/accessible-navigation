@@ -4,14 +4,27 @@ from sqlalchemy.orm import Session
 
 from app.models.node import Node
 from app.models.area import Area
-from app.schemas.route import RouteRequest, RouteResponse
+
+from app.schemas.route import (
+    RouteRequest,
+    RouteResponse
+)
+
 from app.services.graph_service import build_graph
 from app.services.dijkstra import dijkstra
 
+from app.services.accessibility_service import (
+    get_accessibility_preferences
+)
 
-def calculate_route(db: Session, data: RouteRequest):
+
+def calculate_route(
+    db: Session,
+    data: RouteRequest
+):
 
     start_node = db.get(Node, data.start_node_id)
+
     end_node = db.get(Node, data.end_node_id)
 
     if start_node is None:
@@ -46,10 +59,16 @@ def calculate_route(db: Session, data: RouteRequest):
             detail="Area is not available"
         )
 
+    preferences = get_accessibility_preferences(
+        data.profile,
+        data.preferences
+    )
+
     graph = build_graph(
         db,
         area_id=start_node.area_id,
-        profile=data.profile
+        profile=data.profile,
+        custom_preferences=preferences
     )
 
     result = dijkstra(
@@ -68,7 +87,9 @@ def calculate_route(db: Session, data: RouteRequest):
         start_node_id=data.start_node_id,
         end_node_id=data.end_node_id,
         profile=data.profile,
+        preferences=preferences,
         total_distance=result["total_distance"],
+        total_cost=result["total_cost"],
         node_ids=result["node_ids"],
         steps=result["steps"]
     )
