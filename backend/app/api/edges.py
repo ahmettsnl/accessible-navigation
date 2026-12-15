@@ -10,6 +10,7 @@ from app.services.edge_service import (
     create_edge
 )
 
+from app.core.dependencies import require_admin
 
 router = APIRouter(
     prefix="/edges",
@@ -28,8 +29,10 @@ def list_edges(
 @router.post(
     "",
     response_model=EdgeResponse,
-    status_code=201
+    status_code=201,
+    dependencies=[Depends(require_admin)]
 )
+
 def add_edge(
     data: EdgeCreate,
     db: Session = Depends(get_db)

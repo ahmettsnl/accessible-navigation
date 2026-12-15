@@ -6,6 +6,8 @@ from app.db.session import get_db
 from app.schemas.area import AreaCreate, AreaResponse
 from app.services.area_service import create_area, get_areas, get_area
 
+from app.core.dependencies import require_admin
+
 router = APIRouter(
     prefix="/areas",
     tags=["Areas"]
@@ -15,7 +17,8 @@ router = APIRouter(
 @router.post(
     "",
     response_model=AreaResponse,
-    status_code=status.HTTP_201_CREATED
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)]
 )
 def add_area(data: AreaCreate, db: Session = Depends(get_db)):
     return create_area(db, data)

@@ -10,6 +10,8 @@ from app.services.building_service import (
     create_building,
 )
 
+from app.core.dependencies import require_admin
+
 router = APIRouter(prefix="/buildings", tags=["Buildings"])
 
 
@@ -24,7 +26,8 @@ def list_buildings(
 @router.post("", response_model=BuildingResponse, status_code=201)
 def add_building(
     data: BuildingCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    dependencies=[Depends(require_admin)]
 ):
     building = create_building(db, data)
 

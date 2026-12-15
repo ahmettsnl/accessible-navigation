@@ -10,6 +10,8 @@ from app.services.floor_service import (
     create_floor,
 )
 
+from app.core.dependencies import require_admin
+
 router = APIRouter(prefix="/floors", tags=["Floors"])
 
 
@@ -24,7 +26,8 @@ def list_floors(
 @router.post("", response_model=FloorResponse, status_code=201)
 def add_floor(
     data: FloorCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    dependencies=[Depends(require_admin)]
 ):
     return create_floor(db, data)
 

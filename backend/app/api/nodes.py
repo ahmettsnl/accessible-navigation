@@ -10,6 +10,7 @@ from app.services.node_service import (
     create_node
 )
 
+from app.core.dependencies import require_admin
 
 router = APIRouter(
     prefix="/nodes",
@@ -29,7 +30,8 @@ def list_nodes(
 @router.post(
     "",
     response_model=NodeResponse,
-    status_code=201
+    status_code=201,
+    dependencies=[Depends(require_admin)]
 )
 def add_node(
     data: NodeCreate,
