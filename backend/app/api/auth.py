@@ -13,6 +13,13 @@ from app.db.session import get_db
 from app.schemas.user import UserCreate, UserResponse
 from app.services.user_service import create_user
 
+from app.schemas.user import UserUpdate, PasswordChange
+
+from app.services.user_service import (
+    update_user_profile,
+    change_user_password
+)
+
 
 router = APIRouter(
     prefix="/auth",
@@ -56,3 +63,34 @@ def get_my_profile(
 ):
 
     return current_user
+
+
+@router.patch(
+    "/me",
+    response_model=UserResponse
+)
+def update_my_profile(
+    data: UserUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+
+    return update_user_profile(
+        db,
+        current_user,
+        data
+    )
+
+
+@router.post("/change-password")
+def change_my_password(
+    data: PasswordChange,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+
+    return change_user_password(
+        db,
+        current_user,
+        data
+    )

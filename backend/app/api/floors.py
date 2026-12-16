@@ -10,6 +10,13 @@ from app.services.floor_service import (
     create_floor,
 )
 
+from app.schemas.floor import FloorUpdate
+
+from app.services.floor_service import (
+    update_floor,
+    deactivate_floor
+)
+
 from app.core.dependencies import require_admin
 
 router = APIRouter(prefix="/floors", tags=["Floors"])
@@ -22,15 +29,17 @@ def list_floors(
 ):
     return get_floors(db, building_id)
 
-
-@router.post("", response_model=FloorResponse, status_code=201)
+@router.post(
+    "",
+    response_model=FloorResponse,
+    status_code=201,
+    dependencies=[Depends(require_admin)]
+)
 def add_floor(
     data: FloorCreate,
-    db: Session = Depends(get_db),
-    dependencies=[Depends(require_admin)]
+    db: Session = Depends(get_db)
 ):
     return create_floor(db, data)
-
 
 @router.get("/{floor_id}", response_model=FloorResponse)
 def read_floor(
@@ -46,3 +55,30 @@ def read_floor(
         )
 
     return floor
+
+
+@router.patch(
+    "/{floor_id}",
+    response_model=FloorResponse,
+    dependencies=[Depends(require_admin)]
+)
+def update_floor_endpoint(
+    floor_id: int,
+    data: FloorUpdate,
+    db: Session = Depends(get_db)
+):
+
+    return update_floor(db, floor_id, data)
+
+
+@router.delete(
+    "/{floor_id}",
+    response_model=FloorResponse,
+    dependencies=[Depends(require_admin)]
+)
+def deactivate_floor_endpoint(
+    floor_id: int,
+    db: Session = Depends(get_db)
+):
+
+    return deactivate_floor(db, floor_id)

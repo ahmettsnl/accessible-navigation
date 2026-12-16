@@ -52,7 +52,6 @@ class NodeCreate(BaseModel):
 
         return self
 
-
 class NodeResponse(BaseModel):
     id: int
     area_id: int
@@ -66,3 +65,37 @@ class NodeResponse(BaseModel):
     is_active: bool
 
     model_config = ConfigDict(from_attributes=True)
+
+class NodeUpdate(BaseModel):
+
+    name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=150
+    )
+
+    node_type: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=50
+    )
+
+    latitude: float | None = Field(
+        default=None,
+        ge=-90,
+        le=90
+    )
+
+    longitude: float | None = Field(
+        default=None,
+        ge=-180,
+        le=180
+    )
+
+    x: float | None = None
+
+    y: float | None = None
+
+    is_active: bool | None = None
+
+    model_config = ConfigDict(extra="forbid")

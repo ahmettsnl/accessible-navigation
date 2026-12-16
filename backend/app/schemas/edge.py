@@ -66,3 +66,40 @@ class EdgeResponse(BaseModel):
     is_active: bool
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class EdgeUpdate(BaseModel):
+
+    distance: float | None = Field(
+        default=None,
+        gt=0
+    )
+
+    edge_type: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=50
+    )
+
+    slope: float | None = Field(
+        default=None,
+        ge=0
+    )
+
+    width: float | None = Field(
+        default=None,
+        gt=0
+    )
+
+    surface_type: str | None = Field(
+        default=None,
+        max_length=50
+    )
+
+    wheelchair_accessible: bool | None = None
+
+    is_bidirectional: bool | None = None
+
+    is_active: bool | None = None
+
+    model_config = ConfigDict(extra="forbid")

@@ -11,6 +11,12 @@ from app.services.edge_service import (
 )
 
 from app.core.dependencies import require_admin
+from app.schemas.edge import EdgeUpdate
+
+from app.services.edge_service import (
+    update_edge,
+    deactivate_edge
+)
 
 router = APIRouter(
     prefix="/edges",
@@ -54,3 +60,30 @@ def read_edge(
         )
 
     return edge
+
+
+@router.patch(
+    "/{edge_id}",
+    response_model=EdgeResponse,
+    dependencies=[Depends(require_admin)]
+)
+def update_edge_endpoint(
+    edge_id: int,
+    data: EdgeUpdate,
+    db: Session = Depends(get_db)
+):
+
+    return update_edge(db, edge_id, data)
+
+
+@router.delete(
+    "/{edge_id}",
+    response_model=EdgeResponse,
+    dependencies=[Depends(require_admin)]
+)
+def deactivate_edge_endpoint(
+    edge_id: int,
+    db: Session = Depends(get_db)
+):
+
+    return deactivate_edge(db, edge_id)

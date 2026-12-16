@@ -4,6 +4,10 @@ from sqlalchemy.orm import Session
 
 from app.models.node import Node
 from app.models.edge import Edge
+from app.models.area import Area
+from app.models.floor import Floor
+from app.models.building import Building
+from sqlalchemy import or_, and_
 
 from app.schemas.accessibility import (
     AccessibilityPreferences,
@@ -29,12 +33,27 @@ def build_graph(
         custom_preferences
     )
 
+    
     nodes = db.scalars(
-        select(Node).where(
-            Node.area_id == area_id,
-            Node.is_active.is_(True)
+         select(Node)
+         .join(Area, Node.area_id == Area.id)
+         .outerjoin(Floor, Node.floor_id == Floor.id)
+         .outerjoin(Building, Floor.building_id == Building.id)
+         .where(
+             Node.area_id == area_id,
+             Node.is_active.is_(True),
+             Area.is_active.is_(True),
+             or_(
+                  Node.floor_id.is_(None),
+                 and_(
+                      Floor.is_active.is_(True),
+                     Building.is_active.is_(True),
+                     Building.area_id == Node.area_id
+                )
+            )
         )
     ).all()
+
 
     node_ids = {node.id for node in nodes}
 

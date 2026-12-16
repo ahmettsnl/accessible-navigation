@@ -2,6 +2,7 @@
 from sqlalchemy import String, Integer, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
+from sqlalchemy import Boolean
 
 
 class Floor(Base):
@@ -28,3 +29,10 @@ class Floor(Base):
     map_url: Mapped[str | None] = mapped_column(
         String(500), nullable=True
     )
+
+    is_active: Mapped[bool] = mapped_column(
+    Boolean,
+    default=True,
+    server_default="true",
+    nullable=False
+)

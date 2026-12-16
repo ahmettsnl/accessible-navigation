@@ -7,6 +7,7 @@ class FloorCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     level: int
     map_url: str | None = Field(default=None, max_length=500)
+    is_active: bool = True
 
 
 class FloorResponse(BaseModel):
@@ -15,5 +16,24 @@ class FloorResponse(BaseModel):
     name: str
     level: int
     map_url: str | None
-
     model_config = ConfigDict(from_attributes=True)
+    is_active: bool
+
+class FloorUpdate(BaseModel):
+
+    name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=100
+    )
+
+    level: int | None = None
+
+    map_url: str | None = Field(
+        default=None,
+        max_length=500
+    )
+
+    is_active: bool | None = None
+
+    model_config = ConfigDict(extra="forbid")

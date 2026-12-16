@@ -4,9 +4,11 @@ from sqlalchemy.orm import Session
 
 from app.services.location_service import get_route_locations
 from app.services.navigation_service import get_connection_type
+from app.services.integrity_service import is_node_available
 
 from app.models.node import Node
 from app.models.area import Area
+
 
 from app.schemas.route import (
     RouteRequest,

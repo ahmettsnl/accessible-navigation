@@ -8,6 +8,13 @@ from app.services.area_service import create_area, get_areas, get_area
 
 from app.core.dependencies import require_admin
 
+from app.schemas.area import AreaUpdate
+
+from app.services.area_service import (
+    update_area,
+    deactivate_area
+)
+
 router = APIRouter(
     prefix="/areas",
     tags=["Areas"]
@@ -40,3 +47,28 @@ def read_area(area_id: int, db: Session = Depends(get_db)):
         )
 
     return area
+
+@router.patch(
+    "/{area_id}",
+    response_model=AreaResponse,
+    dependencies=[Depends(require_admin)]
+)
+def update_area_endpoint(
+    area_id: int,
+    data: AreaUpdate,
+    db: Session = Depends(get_db)
+):
+
+    return update_area(db, area_id, data)
+
+@router.delete(
+    "/{area_id}",
+    response_model=AreaResponse,
+    dependencies=[Depends(require_admin)]
+)
+def deactivate_area_endpoint(
+    area_id: int,
+    db: Session = Depends(get_db)
+):
+
+    return deactivate_area(db, area_id)

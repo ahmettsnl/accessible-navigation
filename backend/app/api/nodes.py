@@ -12,6 +12,13 @@ from app.services.node_service import (
 
 from app.core.dependencies import require_admin
 
+from app.schemas.node import NodeUpdate
+
+from app.services.node_service import (
+    update_node,
+    deactivate_node
+)
+
 router = APIRouter(
     prefix="/nodes",
     tags=["Nodes"]
@@ -54,3 +61,30 @@ def read_node(
         )
 
     return node
+
+
+@router.patch(
+    "/{node_id}",
+    response_model=NodeResponse,
+    dependencies=[Depends(require_admin)]
+)
+def update_node_endpoint(
+    node_id: int,
+    data: NodeUpdate,
+    db: Session = Depends(get_db)
+):
+
+    return update_node(db, node_id, data)
+
+
+@router.delete(
+    "/{node_id}",
+    response_model=NodeResponse,
+    dependencies=[Depends(require_admin)]
+)
+def deactivate_node_endpoint(
+    node_id: int,
+    db: Session = Depends(get_db)
+):
+
+    return deactivate_node(db, node_id)
