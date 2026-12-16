@@ -1,0 +1,51 @@
+
+{
+  "elements": [
+    {
+      "type": "node",
+      "id": 1001,
+      "lat": 35.3200,
+      "lon": 33.3000
+    },
+    {
+      "type": "node",
+      "id": 1002,
+      "lat": 35.3202,
+      "lon": 33.3000
+    },
+    {
+      "type": "node",
+      "id": 1003,
+      "lat": 35.3204,
+      "lon": 33.3000
+    },
+    {
+      "type": "node",
+      "id": 1004,
+      "lat": 35.3202,
+      "lon": 33.3002
+    },
+    {
+      "type": "way",
+      "id": 2001,
+      "nodes": [1001, 1002, 1003],
+      "tags": {
+        "highway": "footway",
+        "wheelchair": "yes",
+        "width": "1.5",
+        "incline": "0%",
+        "surface": "concrete"
+      }
+    },
+    {
+      "type": "way",
+      "id": 2002,
+      "nodes": [1002, 1004],
+      "tags": {
+        "highway": "steps",
+        "wheelchair": "no",
+        "width": "1.2"
+      }
+    }
+  ]
+}
