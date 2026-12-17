@@ -51,6 +51,14 @@ class RouteLocation(BaseModel):
     x: float | None = None
     y: float | None = None  
 
+class RouteWarning(BaseModel):
+
+    report_id: int
+    edge_id: int
+    report_type: str
+    message: str
+    cost_multiplier: float
+
 class RouteResponse(BaseModel):
 
     start_node_id: int
@@ -70,3 +78,7 @@ class RouteResponse(BaseModel):
     steps: list[RouteStep]
 
     locations: list[RouteLocation]
+
+    warnings: list[RouteWarning] = Field(
+    default_factory=list
+)

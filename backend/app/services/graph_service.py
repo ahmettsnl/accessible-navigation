@@ -19,13 +19,17 @@ from app.services.accessibility_service import (
 )
 
 from app.services.cost_service import calculate_edge_cost
+from app.services.dynamic_obstacle_service import (
+    get_edge_impacts
+)
 
 
 def build_graph(
     db: Session,
     area_id: int,
     profile: MobilityProfile = "standard",
-    custom_preferences: AccessibilityPreferences | None = None
+    custom_preferences: AccessibilityPreferences | None = None,
+    active_reports=None
 ):
 
     preferences = get_accessibility_preferences(
@@ -69,7 +73,21 @@ def build_graph(
         )
     ).all()
 
+    edge_impacts = get_edge_impacts(
+        db,
+        area_id,
+        profile,
+        active_reports=active_reports
+    )
+
     for edge in edges:
+        multiplier = edge_impacts.get(
+            edge.id,
+            1.0
+    )
+
+        if multiplier is None:
+            continue
 
         cost = calculate_edge_cost(
             edge,
@@ -79,6 +97,8 @@ def build_graph(
 
         if cost is None:
             continue
+
+        cost = round(cost * multiplier, 4)
 
         graph[edge.start_node_id].append({
             "neighbor": edge.end_node_id,

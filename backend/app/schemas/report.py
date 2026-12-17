@@ -1,6 +1,7 @@
 
 from datetime import datetime
 from typing import Literal
+from app.schemas.accessibility import MobilityProfile
 
 from pydantic import (
     BaseModel,
@@ -91,8 +92,71 @@ class ReportCreate(BaseModel):
         return self
 
 
-class ReportReview(BaseModel):
+class RoutingImpact(BaseModel):
 
+    model_config = ConfigDict(extra="forbid")
+
+    impact_type: Literal[
+        "full_block",
+        "profile_block",
+        "cost_penalty"
+    ] = "full_block"
+
+    affected_profiles: list[MobilityProfile] = Field(
+        default_factory=list,
+        max_length=4
+    )
+
+    cost_multiplier: float | None = Field(
+        default=None,
+        gt=1,
+        le=10,
+        allow_inf_nan=False
+    )
+
+    @model_validator(mode="after")
+    def validate_impact(self):
+
+        if len(set(self.affected_profiles)) != len(
+            self.affected_profiles
+        ):
+            raise ValueError("Duplicate mobility profiles")
+
+        if self.impact_type == "full_block":
+
+            if self.affected_profiles or self.cost_multiplier is not None:
+                raise ValueError(
+                    "Full block cannot have profiles or multiplier"
+                )
+
+        elif self.impact_type == "profile_block":
+
+            if not self.affected_profiles:
+                raise ValueError(
+                    "Affected profiles are required"
+                )
+
+            if self.cost_multiplier is not None:
+                raise ValueError(
+                    "Profile block cannot have a multiplier"
+                )
+
+        elif self.impact_type == "cost_penalty":
+
+            if not self.affected_profiles:
+                raise ValueError(
+                    "Affected profiles are required"
+                )
+
+            if self.cost_multiplier is None:
+                raise ValueError(
+                    "Cost multiplier is required"
+                )
+
+        return self
+
+class ReportReview(BaseModel):
+    routing_impact: RoutingImpact | None = None
     model_config = ConfigDict(
         extra="forbid",
         str_strip_whitespace=True
@@ -118,7 +182,7 @@ class ReportReview(BaseModel):
 
 
 class ReportResponse(BaseModel):
-
+    routing_impact: RoutingImpact | None = None
     model_config = ConfigDict(
         from_attributes=True
     )
@@ -164,7 +228,7 @@ class EdgeSuggestion(BaseModel):
 
 
 class PublicReportResponse(BaseModel):
-
+    routing_impact: RoutingImpact | None = None
     model_config = ConfigDict(
         from_attributes=True
     )

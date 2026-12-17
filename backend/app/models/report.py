@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     CheckConstraint,
+    JSON,
     func
 )
 
@@ -145,4 +146,9 @@ class Report(Base):
         server_default=func.now(),
         onupdate=func.now(),
         nullable=False
+    )
+
+    routing_impact: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True),
+        nullable=True
     )

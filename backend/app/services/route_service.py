@@ -17,6 +17,13 @@ from app.schemas.route import (
 
 from app.services.graph_service import build_graph
 from app.services.dijkstra import dijkstra
+from app.services.report_service import (
+    get_active_obstacle_reports
+)
+
+from app.services.route_warning_service import (
+    get_route_warnings
+)
 
 from app.services.accessibility_service import (
     get_accessibility_preferences
@@ -50,10 +57,16 @@ def calculate_route(
             detail="Nodes must belong to the same area"
         )
 
-    if not start_node.is_active or not end_node.is_active:
+    if not is_node_available(db, start_node):
         raise HTTPException(
             status_code=400,
-            detail="Both nodes must be active"
+            detail="Start node is unavailable"
+        )
+
+    if not is_node_available(db, end_node):
+        raise HTTPException(
+            status_code=400,
+            detail="End node is unavailable"
         )
 
     area = db.get(Area, start_node.area_id)
@@ -69,11 +82,17 @@ def calculate_route(
         data.preferences
     )
 
+    active_reports = get_active_obstacle_reports(
+        db,
+        start_node.area_id
+    )
+
     graph = build_graph(
         db,
         area_id=start_node.area_id,
         profile=data.profile,
-        custom_preferences=preferences
+        custom_preferences=preferences,
+        active_reports=active_reports
     )
 
     result = dijkstra(
@@ -114,7 +133,7 @@ def calculate_route(
             end_location
         )
 
-    return RouteResponse(
+    response = RouteResponse(
         start_node_id=data.start_node_id,
         end_node_id=data.end_node_id,
         profile=data.profile,
@@ -125,4 +144,12 @@ def calculate_route(
         steps=result["steps"],
         locations=locations
     )
+
+    response.warnings = get_route_warnings(
+        active_reports,
+        data.profile,
+        {step.edge_id for step in response.steps}
+    )
+
+    return response
 

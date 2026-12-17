@@ -11,6 +11,7 @@ from app.models.node import Node
 from app.models.user import User
 
 from app.schemas.report import ReportCreate
+from app.schemas.report import RoutingImpact
 
 from app.services.integrity_service import (
     is_node_available
@@ -23,7 +24,6 @@ from app.schemas.report import (
     ReportStatus,
     ReportType
 )
-
 
 def validate_report_edge(
     db: Session,
@@ -120,6 +120,10 @@ ALLOWED_STATUS_TRANSITIONS = {
     "resolved": set()
 }
 
+PARTIAL_IMPACT_TYPES = {
+    "road_damage",
+    "temporary_obstacle"
+}
 
 def get_my_reports(
     db: Session,
@@ -254,6 +258,17 @@ def review_report(
 
     now = datetime.now(timezone.utc)
 
+    if data.routing_impact is not None:
+
+        if (
+            data.status != "approved"
+            or report.report_type not in OBSTACLE_REPORT_TYPES
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Routing impact can only be set during obstacle approval"
+            )
+
     if data.status != "approved":
 
         if (
@@ -320,6 +335,26 @@ def review_report(
         elif report.report_type in OBSTACLE_REPORT_TYPES:
 
             expires_at = now + timedelta(hours=72)
+
+        
+        if report.report_type in OBSTACLE_REPORT_TYPES:
+
+            impact = data.routing_impact or RoutingImpact(
+                impact_type="full_block"
+            )
+
+            if (
+                report.report_type not in PARTIAL_IMPACT_TYPES
+                and impact.impact_type != "full_block"
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="This obstacle requires a full block"
+                )
+
+            report.routing_impact = impact.model_dump(
+                mode="json"
+            )
 
         report.edge_id = edge_id
         report.expires_at = expires_at
