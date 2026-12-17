@@ -14,6 +14,10 @@ from app.schemas.gps_route import (
 )
 
 from app.services.gps_route_service import calculate_gps_route
+from app.core.rate_limit import (
+    limit_route,
+    limit_nearest_node
+)
 
 from app.services.nearest_node_service import (
     find_nearest_node
@@ -28,7 +32,8 @@ router = APIRouter(
 
 @router.post(
     "/nearest-node",
-    response_model=NearestNodeResponse
+    response_model=NearestNodeResponse,
+    dependencies=[Depends(limit_nearest_node)]
 )
 def get_nearest_node(
     data: NearestNodeRequest,
@@ -40,7 +45,8 @@ def get_nearest_node(
 
 @router.post(
     "/calculate-route",
-    response_model=GPSRouteResponse
+    response_model=GPSRouteResponse,
+    dependencies=[Depends(limit_route)]
 )
 def get_gps_route(
     data: GPSRouteRequest,

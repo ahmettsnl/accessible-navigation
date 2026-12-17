@@ -8,6 +8,7 @@ from app.services.report_service import (
 )
 
 from app.db.session import get_db
+from app.core.rate_limit import limit_report
 from app.core.dependencies import get_current_user
 from app.models.user import User
 from app.schemas.report import (
@@ -31,7 +32,8 @@ router = APIRouter(
 @router.post(
     "",
     response_model=ReportResponse,
-    status_code=201
+    status_code=201,
+    dependencies=[Depends(limit_report)]
 )
 def submit_report(
     data: ReportCreate,

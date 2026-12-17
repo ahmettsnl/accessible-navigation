@@ -13,11 +13,28 @@ from app.api.auth import router as auth_router
 from app.api.admin import router as admin_router
 from app.api.navigation import router as navigation_router
 from app.api.reports import router as reports_router
+from app.core.config import settings
+
+from app.core.environment_security import (
+    configure_cors,
+    validate_jwt_settings
+)
 
 app = FastAPI(
     title="Accessible Navigation API",
     description="Backend API for accessible navigation and route planning.",
     version="0.1.0"
+)
+
+validate_jwt_settings(
+    settings.jwt_secret_key,
+    settings.jwt_algorithm
+)
+
+configure_cors(
+    app,
+    settings.cors_allowed_origins,
+    settings.app_environment
 )
 
 app.include_router(areas_router)

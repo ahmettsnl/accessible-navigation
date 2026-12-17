@@ -8,6 +8,10 @@ from app.services.auth_service import authenticate_user
 
 from app.core.dependencies import get_current_user
 from app.models.user import User
+from app.core.rate_limit import (
+    limit_login,
+    limit_register
+)
 
 from app.db.session import get_db
 from app.schemas.user import UserCreate, UserResponse
@@ -30,7 +34,8 @@ router = APIRouter(
 @router.post(
     "/register",
     response_model=UserResponse,
-    status_code=201
+    status_code=201,
+    dependencies=[Depends(limit_register)]
 )
 def register(
     data: UserCreate,
@@ -41,7 +46,8 @@ def register(
 
 @router.post(
     "/login",
-    response_model=TokenResponse
+    response_model=TokenResponse,
+    dependencies=[Depends(limit_login)]
 )
 def login(
     form_data: OAuth2PasswordRequestForm = Depends(),

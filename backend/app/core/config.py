@@ -13,6 +13,12 @@ class Settings(BaseSettings):
     jwt_secret_key: str
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
+    app_environment: str = "development"
+
+    cors_allowed_origins: str = (
+        "http://localhost:8080,"
+        "http://127.0.0.1:8080"
+    )
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[3] / ".env",
