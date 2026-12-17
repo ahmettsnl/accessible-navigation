@@ -12,6 +12,7 @@ from app.api.routes import router as routes_router
 from app.api.auth import router as auth_router
 from app.api.admin import router as admin_router
 from app.api.navigation import router as navigation_router
+from app.api.reports import router as reports_router
 
 app = FastAPI(
     title="Accessible Navigation API",
@@ -28,6 +29,7 @@ app.include_router(routes_router)
 app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(navigation_router)
+app.include_router(reports_router)
 
 @app.get("/")
 def root():

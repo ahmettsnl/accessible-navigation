@@ -4,3 +4,4 @@ from app.models.floor import Floor
 from app.models.node import Node
 from app.models.edge import Edge
 from app.models.user import User
+from app.models.report import Report
