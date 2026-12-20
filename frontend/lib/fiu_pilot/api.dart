@@ -35,6 +35,18 @@ class Journey {
   const Journey(this.points, this.metres, this.warnings);
 }
 
+class RouteOption {
+  const RouteOption(this.kind, this.journey);
+  final String kind;
+  final Journey journey;
+
+  String get label => switch (kind) {
+    'recommended' => 'Recommended',
+    'shortest' => 'Shortest',
+    _ => 'Alternative',
+  };
+}
+
 class PilotApi {
   final http.Client client;
   final int area;
@@ -137,13 +149,13 @@ class PilotApi {
     return points;
   }
 
-  Future<Journey> calculate(
+  Map<String, Object> _routeBody(
     Map<int, StopPoint> points,
     int a,
     int b,
     String profile, {
     RoutePreferences preferences = const RoutePreferences(),
-  }) async {
+  }) {
     if (a == b ||
         !points.containsKey(a) ||
         !points.containsKey(b) ||
@@ -158,12 +170,73 @@ class PilotApi {
     } on FormatException catch (e) {
       throw PilotError(e.message);
     }
-    final data = await _request('/routes/calculate', {
+    return {
       'start_node_id': a,
       'end_node_id': b,
       'profile': profile,
       if (filters.isNotEmpty) 'preferences': filters,
-    });
+    };
+  }
+
+  Future<Journey> calculate(
+    Map<int, StopPoint> points,
+    int a,
+    int b,
+    String profile, {
+    RoutePreferences preferences = const RoutePreferences(),
+  }) async {
+    final body = _routeBody(points, a, b, profile, preferences: preferences);
+    final data = await _request('/routes/calculate', body);
+    return _parseJourney(points, a, b, data);
+  }
+
+  Future<List<RouteOption>> alternatives(
+    Map<int, StopPoint> points,
+    int a,
+    int b,
+    String profile, {
+    RoutePreferences preferences = const RoutePreferences(),
+  }) async {
+    final body = _routeBody(points, a, b, profile, preferences: preferences);
+    final items = await _request('/routes/alternatives', body);
+    const invalid = PilotError('Invalid route options. Refresh the map.');
+    if (items is! List || items.isEmpty || items.length > 3) {
+      throw invalid;
+    }
+    final result = <RouteOption>[];
+    final paths = <String>{};
+    const allowed = {'recommended', 'shortest', 'alternative'};
+    final kinds = <String>{};
+    for (final item in items) {
+      if (item is! Map) {
+        throw invalid;
+      }
+      final kind = item['kind'];
+      final route = item['route'];
+      if (kind is! String ||
+          !allowed.contains(kind) ||
+          (result.isEmpty && kind != 'recommended') ||
+          !kinds.add(kind) ||
+          route is! Map ||
+          route['profile'] != profile) {
+        throw invalid;
+      }
+      final journey = _parseJourney(points, a, b, route);
+      final ids = journey.points.map((point) => point.id);
+      if (ids.toSet().length != ids.length || !paths.add(ids.join(','))) {
+        throw invalid;
+      }
+      result.add(RouteOption(kind, journey));
+    }
+    return result;
+  }
+
+  Journey _parseJourney(
+    Map<int, StopPoint> points,
+    int a,
+    int b,
+    dynamic data,
+  ) {
     if (data is! Map) {
       throw const PilotError('Invalid route response.');
     }
@@ -172,8 +245,9 @@ class PilotApi {
         ids.length < 2 ||
         ids.first != a ||
         ids.last != b ||
-        ids.any((id) => !points.containsKey(id)) ||
+        ids.any((id) => id is! int || !points.containsKey(id)) ||
         metres is! num ||
+        !metres.isFinite ||
         metres <= 0) {
       throw const PilotError('Route points do not match. Refresh the map.');
     }
