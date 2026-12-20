@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import 'campus_location.dart';
 import 'route_preferences.dart';
 
 const profiles = {
@@ -88,6 +89,14 @@ class PilotApi {
       data = jsonDecode(utf8.decode(response.bodyBytes));
     } on FormatException {
       throw PilotError('Invalid JSON response (HTTP ${response.statusCode}).');
+    }
+    if (path == '/navigation/calculate-route' &&
+        response.statusCode == 404 &&
+        data is Map &&
+        data['detail'] == 'No suitable nearby navigation node') {
+      throw const PilotError(
+        'No suitable nearby campus point for this profile. Choose a starting point manually.',
+      );
     }
     if (response.statusCode == 422 &&
         body?.containsKey('preferences') == true) {
@@ -229,6 +238,97 @@ class PilotApi {
       result.add(RouteOption(kind, journey));
     }
     return result;
+  }
+
+  Future<({Journey journey, double gap})> routeFromFix(
+    Map<int, StopPoint> points,
+    CampusFix fix,
+    int destination,
+    String profile, {
+    RoutePreferences preferences = const RoutePreferences(),
+  }) async {
+    final target = points[destination];
+    if (target == null || !profiles.containsKey(profile)) {
+      throw const PilotError('Select a destination and mobility profile.');
+    }
+    final server = Uri.tryParse(base);
+    if (server == null ||
+        server.host.isEmpty ||
+        (server.scheme != 'https' &&
+            !(server.scheme == 'http' &&
+                const {
+                  'localhost',
+                  '127.0.0.1',
+                  '::1',
+                }.contains(server.host)))) {
+      throw const PilotError(
+        'Location requests require HTTPS or a local server.',
+      );
+    }
+    fix.validate();
+    if (!points.values.any(
+      (p) =>
+          fix.metresTo(p.position.latitude, p.position.longitude) <=
+          gpsLimitMetres,
+    )) {
+      throw const PilotError(
+        'No campus point within 50 m. Choose a starting point manually.',
+      );
+    }
+    final Map<String, Object> filters;
+    try {
+      filters = preferences.toJson();
+    } on FormatException catch (e) {
+      throw PilotError(e.message);
+    }
+    final data = await _request('/navigation/calculate-route', {
+      'area_id': area,
+      'profile': profile,
+      'max_distance': gpsLimitMetres,
+      'start_latitude': fix.lat,
+      'start_longitude': fix.lon,
+      'end_latitude': target.position.latitude,
+      'end_longitude': target.position.longitude,
+      if (filters.isNotEmpty) 'preferences': filters,
+    });
+    const invalid = PilotError('Unexpected GPS route. Refresh the campus map.');
+    if (data is! Map) {
+      throw invalid;
+    }
+    final start = data['start_node'],
+        end = data['end_node'],
+        route = data['route'];
+    if (start is! Map ||
+        end is! Map ||
+        route is! Map ||
+        route['profile'] != profile) {
+      throw invalid;
+    }
+    if (end['node_id'] != destination) {
+      throw const PilotError(
+        'Your destination could not be matched exactly. Select another point.',
+      );
+    }
+    final id = start['node_id'], gap = start['distance'];
+    final point = points[id];
+    if (id is! int ||
+        point == null ||
+        gap is! num ||
+        !gap.isFinite ||
+        gap < 0 ||
+        gap > gpsLimitMetres ||
+        (fix.metresTo(point.position.latitude, point.position.longitude) - gap)
+                .abs() >
+            2) {
+      throw invalid;
+    }
+    if (id == destination) {
+      throw const PilotError(
+        'Both locations match the same campus point. Choose another destination.',
+      );
+    }
+    final journey = _parseJourney(points, id, destination, route);
+    return (journey: journey, gap: gap.toDouble());
   }
 
   Journey _parseJourney(
