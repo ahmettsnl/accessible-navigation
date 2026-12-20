@@ -68,6 +68,15 @@ class _PilotPageState extends State<PilotPage> {
   int sessionRevision = 0;
   String? error;
   Journey? journey;
+  List<RouteOption> choices = const [];
+  int routeRevision = 0;
+
+  void _clearRoutes() {
+    routeRevision++;
+    journey = null;
+    choices = const [];
+  }
+
   bool busy = true;
   final panelScroll = ScrollController();
   String label(StopPoint point) => isPilot ? pointName(point) : point.label;
@@ -111,7 +120,7 @@ class _PilotPageState extends State<PilotPage> {
     super.didUpdateWidget(oldWidget);
     if (widget.showReports &&
         widget.reportRevision != oldWidget.reportRevision) {
-      journey = null;
+      _clearRoutes();
       if (points.isNotEmpty) {
         refreshObstacles();
       }
@@ -128,7 +137,7 @@ class _PilotPageState extends State<PilotPage> {
     } else if (profiles.containsKey(widget.accountProfile)) {
       profile = widget.accountProfile!;
     }
-    journey = null;
+    _clearRoutes();
     if (points.isNotEmpty) {
       error = null;
     }
@@ -152,7 +161,7 @@ class _PilotPageState extends State<PilotPage> {
     setState(() {
       busy = true;
       error = null;
-      journey = null;
+      _clearRoutes();
       start = end = null;
       points = {};
       obstacles = [];
@@ -186,7 +195,7 @@ class _PilotPageState extends State<PilotPage> {
       loadingObstacles = true;
       obstacles = [];
       obstacleError = null;
-      journey = null;
+      _clearRoutes();
     });
     try {
       final result = await PublicReportsApi(api).load(points);
@@ -257,7 +266,7 @@ class _PilotPageState extends State<PilotPage> {
       return;
     }
     setState(() {
-      journey = null;
+      _clearRoutes();
       error = null;
       action();
     });
@@ -281,38 +290,57 @@ class _PilotPageState extends State<PilotPage> {
     change(() => preferences = next);
   }
 
-  Future<void> calculate() async {
+  Future<void> calculate({bool compare = false}) async {
     if (busy || start == null || end == null || start == end) {
       return;
     }
     setState(() {
       busy = true;
       error = null;
-      journey = null;
+      _clearRoutes();
     });
+    final token = routeRevision;
     final requested = profile;
     final session = sessionRevision;
     final revision = widget.reportRevision;
     final request = obstacleRequest;
     try {
-      final result = await api.calculate(
-        points,
-        start!,
-        end!,
-        requested,
-        preferences: preferences,
-      );
+      final results = compare
+          ? await api.alternatives(
+              points,
+              start!,
+              end!,
+              requested,
+              preferences: preferences,
+            )
+          : [
+              RouteOption(
+                'recommended',
+                await api.calculate(
+                  points,
+                  start!,
+                  end!,
+                  requested,
+                  preferences: preferences,
+                ),
+              ),
+            ];
       if (!mounted ||
+          token != routeRevision ||
           session != sessionRevision ||
           requested != profile ||
           revision != widget.reportRevision ||
           request != obstacleRequest) {
         return;
       }
-      setState(() => journey = result);
-      controller.fitCamera(fit(result.points));
+      setState(() {
+        choices = compare ? results : const [];
+        journey = results.first.journey;
+      });
+      controller.fitCamera(fit(results.first.journey.points));
     } catch (e) {
       if (mounted &&
+          token == routeRevision &&
           session == sessionRevision &&
           requested == profile &&
           revision == widget.reportRevision &&
@@ -333,6 +361,67 @@ class _PilotPageState extends State<PilotPage> {
         });
       }
     }
+  }
+
+  Widget comparePanel(Journey current) {
+    if (choices.isEmpty) {
+      return OutlinedButton.icon(
+        key: const ValueKey('compareRoutes'),
+        onPressed: busy ? null : () => calculate(compare: true),
+        icon: const Icon(Icons.alt_route),
+        label: const Text('Compare routes'),
+      );
+    }
+    if (choices.length == 1) {
+      return const Text(
+        'Only one suitable route was found with these settings.',
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Route options',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Recommended uses your profile and preferences. Shorter paths may have higher costs.',
+        ),
+        const SizedBox(height: 6),
+        for (final option in choices)
+          Semantics(
+            selected: identical(option.journey, current),
+            child: ListTile(
+              key: ValueKey('choice-${option.kind}'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              selected: identical(option.journey, current),
+              selectedColor: teal,
+              selectedTileColor: const Color(0xFFE6F5F1),
+              leading: Icon(
+                identical(option.journey, current)
+                    ? Icons.check_circle
+                    : Icons.radio_button_unchecked,
+              ),
+              title: Text(option.label),
+              subtitle: Text(
+                '${option.journey.metres.toStringAsFixed(1)} m · '
+                '${option.journey.points.length - 1} segments'
+                '${option.journey.warnings.isEmpty ? "" : " · Warnings"}',
+              ),
+              onTap: busy
+                  ? null
+                  : () {
+                      setState(() => journey = option.journey);
+                      controller.fitCamera(fit(option.journey.points));
+                    },
+            ),
+          ),
+      ],
+    );
   }
 
   CameraFit fit(Iterable<StopPoint> stops) => CameraFit.coordinates(
@@ -878,6 +967,11 @@ class _PilotPageState extends State<PilotPage> {
                       ),
               ),
             ),
+          if (result != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: comparePanel(result),
+            ),
           if (result == null && error == null)
             Padding(
               padding: const EdgeInsets.only(bottom: 18),
@@ -980,7 +1074,7 @@ class _PilotPageState extends State<PilotPage> {
             ),
             onPressed: busy || start == null || end == null || start == end
                 ? null
-                : calculate,
+                : () => calculate(),
             icon: const Icon(Icons.route_outlined),
             label: Text(
               busy ? AppText.calculating : AppText.calculate,
