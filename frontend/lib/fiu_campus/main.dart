@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../fiu_pilot/api.dart';
+import '../fiu_pilot/campus_location.dart';
 import '../fiu_reports/public_api.dart';
 import '../fiu_reports/report_api.dart' show ReportError;
 import 'plan.dart';
@@ -42,6 +43,7 @@ class PilotPage extends StatefulWidget {
   const PilotPage({
     super.key,
     this.transport,
+    this.locationReader,
     this.accountProfile,
     this.onReport,
     this.showTiles = true,
@@ -49,6 +51,7 @@ class PilotPage extends StatefulWidget {
     this.reportRevision = 0,
   });
   final http.Client? transport;
+  final LocationReader? locationReader;
   final String? accountProfile;
   final ValueChanged<int?>? onReport;
   final bool showTiles, showReports;
@@ -70,6 +73,8 @@ class _PilotPageState extends State<PilotPage> {
   Journey? journey;
   List<RouteOption> choices = const [];
   int routeRevision = 0;
+  bool locating = false;
+  String? gpsNote;
 
   void _clearRoutes() {
     routeRevision++;
@@ -128,6 +133,10 @@ class _PilotPageState extends State<PilotPage> {
     if (widget.accountProfile == oldWidget.accountProfile) {
       return;
     }
+    if (gpsNote != null) {
+      start = null;
+      gpsNote = null;
+    }
     if (widget.accountProfile == null || oldWidget.accountProfile == null) {
       preferences = const RoutePreferences();
       sessionRevision++;
@@ -162,6 +171,7 @@ class _PilotPageState extends State<PilotPage> {
       busy = true;
       error = null;
       _clearRoutes();
+      gpsNote = null;
       start = end = null;
       points = {};
       obstacles = [];
@@ -261,6 +271,72 @@ class _PilotPageState extends State<PilotPage> {
     );
   }
 
+  Future<void> locateAndRoute() async {
+    final destination = end;
+    if (busy || destination == null) {
+      return;
+    }
+    setState(() {
+      busy = true;
+      locating = true;
+      error = null;
+      _clearRoutes();
+      gpsNote = null;
+      start = null;
+    });
+    final revision = routeRevision;
+    final requested = profile;
+    bool valid() =>
+        mounted &&
+        revision == routeRevision &&
+        profile == requested &&
+        destination == end;
+    try {
+      final fix = await (widget.locationReader ?? readCampusFix)().timeout(
+        const Duration(seconds: 30),
+        onTimeout: () => throw const LocationProblem(
+          'Location timed out. Please try again.',
+        ),
+      );
+      if (!valid()) {
+        return;
+      }
+      final result = await api.routeFromFix(
+        points,
+        fix,
+        destination,
+        requested,
+        preferences: preferences,
+      );
+      if (!valid()) {
+        return;
+      }
+      setState(() {
+        start = result.journey.points.first.id;
+        journey = result.journey;
+        gpsNote =
+            'Location accuracy: ±${fix.accuracy.ceil()} m. '
+            'Route starts ${result.gap.toStringAsFixed(1)} m from the measured position. '
+            'This gap is not routed or verified.';
+      });
+      controller.fitCamera(fit(result.journey.points));
+    } catch (e) {
+      if (valid()) {
+        setState(() => error = e is LocationProblem ? e.message : explain(e));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          locating = false;
+        });
+        if (valid() && panelScroll.hasClients) {
+          panelScroll.jumpTo(0);
+        }
+      }
+    }
+  }
+
   void change(VoidCallback action) {
     if (busy) {
       return;
@@ -268,7 +344,11 @@ class _PilotPageState extends State<PilotPage> {
     setState(() {
       _clearRoutes();
       error = null;
+      final previousStart = start;
       action();
+      if (start != previousStart) {
+        gpsNote = null;
+      }
     });
   }
 
@@ -967,6 +1047,14 @@ class _PilotPageState extends State<PilotPage> {
                       ),
               ),
             ),
+          if (result != null && gpsNote != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(gpsNote!, style: const TextStyle(color: navy)),
+              ),
+            ),
           if (result != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -1005,6 +1093,22 @@ class _PilotPageState extends State<PilotPage> {
             ],
           ),
           const SizedBox(height: 22),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const ValueKey('routeFromLocation'),
+            onPressed: busy || end == null ? null : locateAndRoute,
+            icon: const Icon(Icons.my_location),
+            label: Text(
+              locating ? 'Finding location…' : 'Route from my location',
+            ),
+          ),
+          Text(
+            end == null
+                ? 'Select a destination to use your location.'
+                : 'Uses one location reading. Near campus, your coordinates are sent to the route server.',
+            style: const TextStyle(fontSize: 13, color: Color(0xFF425F64)),
+          ),
+
           const Text(
             AppText.profile,
             style: TextStyle(
@@ -1077,7 +1181,9 @@ class _PilotPageState extends State<PilotPage> {
                 : () => calculate(),
             icon: const Icon(Icons.route_outlined),
             label: Text(
-              busy ? AppText.calculating : AppText.calculate,
+              locating
+                  ? 'Locating…'
+                  : (busy ? AppText.calculating : AppText.calculate),
               style: const TextStyle(fontSize: 16),
             ),
           ),
