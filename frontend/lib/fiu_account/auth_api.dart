@@ -154,6 +154,95 @@ class AuthApi {
     return me(token);
   }
 
+  Future<Session> updateProfile(
+    Session current,
+    String name,
+    String? profile,
+  ) async {
+    final clean = name.trim();
+    if (current.token.trim().isEmpty) {
+      throw const AuthFailure('Please sign in again.', expired: true);
+    }
+    if (clean.isEmpty) {
+      throw const AuthFailure('Enter your full name.');
+    }
+    if (profile != current.profile && !profiles.containsKey(profile)) {
+      throw const AuthFailure('Choose a mobility profile.');
+    }
+    final changes = <String, dynamic>{
+      if (clean != current.name) 'full_name': clean,
+      if (profile != current.profile) 'mobility_profile': profile,
+    };
+    if (changes.isEmpty) {
+      return current;
+    }
+
+    final http.Response response;
+    try {
+      response = await client
+          .patch(
+            _uri('/auth/me'),
+            headers: {
+              'Authorization': 'Bearer ${current.token}',
+              'Content-Type': 'application/json; charset=utf-8',
+            },
+            body: jsonEncode(changes),
+          )
+          .timeout(const Duration(seconds: 18));
+    } on TimeoutException {
+      throw const AuthFailure(
+        'Save timed out. Cancel and refresh your profile to check the result.',
+      );
+    } on http.ClientException {
+      throw const AuthFailure(
+        'Connection lost. Cancel and refresh your profile to check the result.',
+      );
+    }
+    if (response.statusCode == 401) {
+      throw const AuthFailure(
+        'Session expired. Please sign in again.',
+        expired: true,
+      );
+    }
+    if (response.statusCode == 403) {
+      throw const AuthFailure('Your account cannot edit this profile.');
+    }
+    if (response.statusCode == 429) {
+      throw const AuthFailure('Too many requests. Please try again later.');
+    }
+    if ([400, 422].contains(response.statusCode)) {
+      throw AuthFailure(
+        'Check the name and mobility profile (HTTP ${response.statusCode}).',
+      );
+    }
+    if (![200, 204].contains(response.statusCode)) {
+      throw AuthFailure(
+        'Could not confirm changes (HTTP ${response.statusCode}). Cancel and refresh your profile.',
+      );
+    }
+
+    // Read back the saved account, including server-owned fields and permissions.
+    final Session fresh;
+    try {
+      fresh = await me(current.token);
+    } on AuthFailure catch (e) {
+      if (e.expired) {
+        rethrow;
+      }
+      throw const AuthFailure(
+        'Save could not be verified. Cancel and refresh your profile.',
+      );
+    }
+    if (fresh.email != current.email ||
+        (changes.containsKey('full_name') && clean != fresh.name) ||
+        (changes.containsKey('mobility_profile') && profile != fresh.profile)) {
+      throw const AuthFailure(
+        'Saved values did not match. Cancel and refresh your profile.',
+      );
+    }
+    return fresh;
+  }
+
   Future<Session> me(String token) async {
     final r = await _send(
       client.get(_uri('/auth/me'), headers: {'Authorization': 'Bearer $token'}),
