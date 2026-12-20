@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show mapEquals;
 import '../app_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -10,6 +11,8 @@ import '../fiu_reports/report_api.dart' show ReportError;
 import 'plan.dart';
 import '../fiu_archimap/geometry.dart' as g;
 import 'places.dart';
+import '../fiu_pilot/route_preferences.dart';
+import 'preference_dialog.dart';
 
 const teal = Color(0xFF006D5F);
 const navy = Color(0xFF102E38);
@@ -61,6 +64,8 @@ class _PilotPageState extends State<PilotPage> {
   Map<int, StopPoint> points = {};
   int? start, end;
   String profile = 'standard';
+  RoutePreferences preferences = const RoutePreferences();
+  int sessionRevision = 0;
   String? error;
   Journey? journey;
   bool busy = true;
@@ -113,6 +118,10 @@ class _PilotPageState extends State<PilotPage> {
     }
     if (widget.accountProfile == oldWidget.accountProfile) {
       return;
+    }
+    if (widget.accountProfile == null || oldWidget.accountProfile == null) {
+      preferences = const RoutePreferences();
+      sessionRevision++;
     }
     if (widget.accountProfile == null) {
       profile = 'standard';
@@ -254,6 +263,24 @@ class _PilotPageState extends State<PilotPage> {
     });
   }
 
+  Future<void> editPreferences() async {
+    if (busy) {
+      return;
+    }
+    final session = sessionRevision;
+    final next = await showDialog<RoutePreferences>(
+      context: context,
+      builder: (_) => PreferenceDialog(initial: preferences),
+    );
+    if (!mounted ||
+        next == null ||
+        session != sessionRevision ||
+        mapEquals(next.toJson(), preferences.toJson())) {
+      return;
+    }
+    change(() => preferences = next);
+  }
+
   Future<void> calculate() async {
     if (busy || start == null || end == null || start == end) {
       return;
@@ -264,11 +291,19 @@ class _PilotPageState extends State<PilotPage> {
       journey = null;
     });
     final requested = profile;
+    final session = sessionRevision;
     final revision = widget.reportRevision;
     final request = obstacleRequest;
     try {
-      final result = await api.calculate(points, start!, end!, requested);
+      final result = await api.calculate(
+        points,
+        start!,
+        end!,
+        requested,
+        preferences: preferences,
+      );
       if (!mounted ||
+          session != sessionRevision ||
           requested != profile ||
           revision != widget.reportRevision ||
           request != obstacleRequest) {
@@ -278,6 +313,7 @@ class _PilotPageState extends State<PilotPage> {
       controller.fitCamera(fit(result.points));
     } catch (e) {
       if (mounted &&
+          session == sessionRevision &&
           requested == profile &&
           revision == widget.reportRevision &&
           request == obstacleRequest) {
@@ -902,7 +938,38 @@ class _PilotPageState extends State<PilotPage> {
               );
             },
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
+          Material(
+            color: preferences.summary.isEmpty
+                ? const Color(0xFFF2F6F6)
+                : const Color(0xFFE6F6F1),
+            borderRadius: BorderRadius.circular(14),
+            child: ListTile(
+              key: const ValueKey('routePreferences'),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              leading: const Icon(Icons.tune, color: teal),
+              title: const Text(
+                'Route preferences',
+                style: TextStyle(fontWeight: FontWeight.w600, color: navy),
+              ),
+              subtitle: Text(
+                preferences.summary.isEmpty
+                    ? 'Profile defaults'
+                    : preferences.summary,
+                style: const TextStyle(color: Color(0xFF425F64)),
+              ),
+              trailing: const Icon(Icons.chevron_right, color: teal),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 4,
+              ),
+              enabled: !busy,
+              onTap: busy ? null : editPreferences,
+            ),
+          ),
+          const SizedBox(height: 14),
           FilledButton.icon(
             key: const ValueKey('calculate'),
             style: FilledButton.styleFrom(

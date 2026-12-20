@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import 'route_preferences.dart';
 
 const profiles = {
   'standard': 'Standard',
@@ -76,10 +77,21 @@ class PilotApi {
     } on FormatException {
       throw PilotError('Invalid JSON response (HTTP ${response.statusCode}).');
     }
+    if (response.statusCode == 422 &&
+        body?.containsKey('preferences') == true) {
+      throw const PilotError(
+        'The server rejected the route request. Check your preferences and limits (HTTP 422).',
+      );
+    }
     if (response.statusCode == 404 &&
         body != null &&
         data is Map &&
         data['detail'] == 'No suitable route found') {
+      if (body.containsKey('preferences')) {
+        throw const PilotError(
+          'No suitable route found for this profile and these preferences. Path data may be incomplete.',
+        );
+      }
       throw const PilotError(
         'No suitable route found for this profile. Accessibility information may be incomplete.',
       );
@@ -129,8 +141,9 @@ class PilotApi {
     Map<int, StopPoint> points,
     int a,
     int b,
-    String profile,
-  ) async {
+    String profile, {
+    RoutePreferences preferences = const RoutePreferences(),
+  }) async {
     if (a == b ||
         !points.containsKey(a) ||
         !points.containsKey(b) ||
@@ -139,10 +152,17 @@ class PilotApi {
         'Select two different points and a valid profile.',
       );
     }
+    final Map<String, Object> filters;
+    try {
+      filters = preferences.toJson();
+    } on FormatException catch (e) {
+      throw PilotError(e.message);
+    }
     final data = await _request('/routes/calculate', {
       'start_node_id': a,
       'end_node_id': b,
       'profile': profile,
+      if (filters.isNotEmpty) 'preferences': filters,
     });
     if (data is! Map) {
       throw const PilotError('Invalid route response.');
