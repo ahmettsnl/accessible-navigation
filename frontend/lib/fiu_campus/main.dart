@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart' show mapEquals;
 import '../app_text.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -92,7 +92,7 @@ class _PilotPageState extends State<PilotPage> {
   String? obstacleError;
   int obstacleRequest = 0;
   bool get isPilot =>
-      api.area == 36 &&
+      api.area == const int.fromEnvironment('AREA_ID', defaultValue: 36) &&
       points.values.every(
         (p) =>
             p.position.latitude >= g.sheet[0].latitude &&
@@ -1578,7 +1578,26 @@ class _PilotPageState extends State<PilotPage> {
             child: points.isEmpty
                 ? Center(
                     child: busy
-                        ? const CircularProgressIndicator()
+                        ? const SingleChildScrollView(
+                            padding: EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CircularProgressIndicator(),
+                                SizedBox(height: 16),
+                                Text(
+                                  'Connecting to the campus server…',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                SizedBox(height: 8),
+                                Text(
+                                  'The server may need a moment to start. Please wait.',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ],
+                            ),
+                          )
                         : SingleChildScrollView(
                             padding: const EdgeInsets.all(24),
                             child: Column(

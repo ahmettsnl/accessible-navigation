@@ -61,24 +61,64 @@ class PilotApi {
     ),
   });
 
+  // Initial campus reads can wake a sleeping server. Retry safe GETs only.
+  Future<http.Response> _loadCampusResponse(Uri uri) async {
+    final clock = Stopwatch()..start();
+    const budget = Duration(seconds: 90);
+    try {
+      final first = await client.get(uri).timeout(const Duration(seconds: 60));
+      if (!const {502, 503, 504}.contains(first.statusCode)) return first;
+    } on TimeoutException {
+      // Allow one more attempt within the startup budget.
+    } on http.ClientException {
+      // A temporary connection failure may recover during startup.
+    }
+
+    final delay = budget - clock.elapsed;
+    if (delay <= const Duration(seconds: 2)) {
+      throw TimeoutException('Campus startup timed out.');
+    }
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final remaining = budget - clock.elapsed;
+    if (remaining <= Duration.zero) {
+      throw TimeoutException('Campus startup timed out.');
+    }
+    return client.get(uri).timeout(remaining);
+  }
+
   Future<dynamic> _request(String path, [Map<String, dynamic>? body]) async {
     final uri = Uri.parse('${base.replaceFirst(RegExp(r'/+$'), '')}$path');
+    final loadingCampus = body == null && path == '/nodes?area_id=$area';
     final http.Response response;
     try {
-      response =
-          await (body == null
-                  ? client.get(uri)
-                  : client.post(
-                      uri,
-                      headers: {'Content-Type': 'application/json'},
-                      body: jsonEncode(body),
-                    ))
-              .timeout(const Duration(seconds: 12));
+      if (loadingCampus) {
+        response = await _loadCampusResponse(uri);
+      } else {
+        response =
+            await (body == null
+                    ? client.get(uri)
+                    : client.post(
+                        uri,
+                        headers: {'Content-Type': 'application/json'},
+                        body: jsonEncode(body),
+                      ))
+                .timeout(const Duration(seconds: 12));
+      }
     } on TimeoutException {
+      if (loadingCampus) {
+        throw const PilotError(
+          'Campus server is taking longer than expected. Try again.',
+        );
+      }
       throw const PilotError('Request timed out. Try again.');
     } on http.ClientException {
       throw const PilotError(
         'Cannot reach the API. Check the server address and CORS settings.',
+      );
+    }
+    if (loadingCampus && const {502, 503, 504}.contains(response.statusCode)) {
+      throw const PilotError(
+        'Campus server is temporarily unavailable. Try again.',
       );
     }
     if (response.statusCode == 429) {
