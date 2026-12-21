@@ -59,8 +59,15 @@ def find_nearest_node(
 
     for node in nodes:
 
-        if not graph.get(node.id):
-            continue
+        if destination:
+
+            if node.id not in incoming_nodes:
+                continue
+
+        else:
+
+            if not graph.get(node.id):
+                continue
 
         distance = calculate_distance(
             data.latitude,

@@ -24,6 +24,9 @@ class AccountPage extends StatefulWidget {
 }
 
 class _AccountPageState extends State<AccountPage> {
+  final editName = TextEditingController();
+  String? editProfile;
+  bool editing = false;
   final name = TextEditingController();
   final email = TextEditingController();
   final password = TextEditingController();
@@ -36,11 +39,25 @@ class _AccountPageState extends State<AccountPage> {
 
   @override
   void dispose() {
-    for (final c in [name, email, password, confirm]) {
+    for (final c in [editName, name, email, password, confirm]) {
       c.dispose();
     }
     scroll.dispose();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(AccountPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session?.token != widget.session?.token) {
+      editing = false;
+      editName.clear();
+      editProfile = null;
+      notice = null;
+      if (widget.session != null) {
+        error = null;
+      }
+    }
   }
 
   void reset({bool register = false, bool keepEmail = false}) {
@@ -93,7 +110,7 @@ class _AccountPageState extends State<AccountPage> {
         final next = session == null
             ? await widget.api.login(email.text, password.text)
             : await widget.api.me(session.token);
-        if (!mounted) {
+        if (!mounted || widget.session?.token != session?.token) {
           return;
         }
         reset();
@@ -320,6 +337,181 @@ class _AccountPageState extends State<AccountPage> {
     ),
   );
 
+  void edit(Session user) {
+    setState(() {
+      notice = error = null;
+      editName.text = user.name;
+      editProfile = user.profile;
+      editing = true;
+    });
+    if (scroll.hasClients) {
+      scroll.jumpTo(0);
+    }
+  }
+
+  void stopEditing() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    editName.clear();
+    editProfile = null;
+    editing = false;
+    notice = error = null;
+    if (scroll.hasClients) {
+      scroll.jumpTo(0);
+    }
+  }
+
+  Future<void> save(Session user) async {
+    if (busy || !editing) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      busy = true;
+      error = notice = null;
+    });
+    try {
+      final result = await widget.api.updateProfile(
+        user,
+        editName.text,
+        editProfile,
+      );
+      if (!mounted || widget.session?.token != user.token) {
+        return;
+      }
+      setState(() {
+        stopEditing();
+        notice = 'Profile saved.';
+      });
+      widget.onSession(result);
+    } on AuthFailure catch (failure) {
+      if (!mounted || widget.session?.token != user.token) {
+        return;
+      }
+      if (failure.expired) {
+        stopEditing();
+        reset();
+        widget.onSession(null);
+      }
+      setState(() => error = failure.message);
+    } catch (_) {
+      if (mounted && widget.session?.token == user.token) {
+        setState(
+          () => error =
+              'Could not confirm the change. Cancel and refresh your profile.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+      }
+    }
+  }
+
+  Widget editor(Session user) {
+    final value = editName.text.trim();
+    final changed = value != user.name || editProfile != user.profile;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        heading('Edit profile'),
+        const SizedBox(height: 6),
+        Text(user.email, style: _hint),
+        const SizedBox(height: 20),
+        TextField(
+          key: const ValueKey('editFullName'),
+          controller: editName,
+          enabled: !busy,
+          keyboardType: TextInputType.name,
+          textCapitalization: TextCapitalization.words,
+          onChanged: (_) => setState(() => error = null),
+          decoration: InputDecoration(
+            labelText: 'Full name',
+            errorText: value.isEmpty ? 'Enter your full name.' : null,
+            prefixIcon: const Icon(Icons.badge_outlined),
+          ),
+        ),
+        const SizedBox(height: 18),
+        const Text(
+          'Default mobility profile',
+          style: TextStyle(
+            color: _ink,
+            fontWeight: FontWeight.w700,
+            fontSize: 17,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Used for campus routes when you sign in. You can still select a different profile for one search.',
+          style: _hint,
+        ),
+        const SizedBox(height: 8),
+        for (final item in profiles.entries)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Semantics(
+              selected: editProfile == item.key,
+              child: OutlinedButton(
+                key: ValueKey('edit-${item.key}'),
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                        editProfile = item.key;
+                        error = null;
+                      }),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _ink,
+                  backgroundColor: editProfile == item.key
+                      ? const Color(0xFFE0F5EF)
+                      : Colors.white,
+                  minimumSize: const Size(0, 50),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  side: BorderSide(
+                    color: editProfile == item.key
+                        ? _teal
+                        : const Color(0xFFCFDDDE),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      editProfile == item.key
+                          ? Icons.check_circle
+                          : Icons.circle_outlined,
+                      color: _teal,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(item.value)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        const SizedBox(height: 10),
+        if (error != null) message,
+        FilledButton.icon(
+          key: const ValueKey('saveProfile'),
+          onPressed: busy || !changed || value.isEmpty
+              ? null
+              : () => save(user),
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+          icon: const Icon(Icons.save_outlined),
+          label: Text(busy ? 'Saving…' : 'Save changes'),
+        ),
+        TextButton(
+          key: const ValueKey('cancelProfile'),
+          onPressed: busy ? null : () => setState(stopEditing),
+          child: const Text('Cancel'),
+        ),
+      ],
+    );
+  }
+
   Widget details(Session user) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -349,6 +541,13 @@ class _AccountPageState extends State<AccountPage> {
         style: _hint,
       ),
       const SizedBox(height: 18),
+      OutlinedButton.icon(
+        key: const ValueKey('editProfile'),
+        onPressed: busy ? null : () => edit(user),
+        icon: const Icon(Icons.edit_outlined),
+        label: const Text('Edit profile'),
+      ),
+      const SizedBox(height: 8),
       action('Back to campus', Icons.map_outlined, widget.onMap),
       const SizedBox(height: 8),
       TextButton.icon(
@@ -404,6 +603,8 @@ class _AccountPageState extends State<AccountPage> {
                 ),
                 child: widget.session == null
                     ? credentials()
+                    : editing
+                    ? editor(widget.session!)
                     : details(widget.session!),
               ),
             ),
