@@ -120,9 +120,8 @@ class _AccountShellState extends State<AccountShell> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    resizeToAvoidBottomInset: false,
-    body: IndexedStack(
+  Widget build(BuildContext context) {
+    final pages = IndexedStack(
       index: index,
       children: [
         MediaQuery.removeViewInsets(
@@ -186,32 +185,74 @@ class _AccountShellState extends State<AccountShell> {
         else
           const SizedBox.shrink(),
       ],
-    ),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: index,
-      onDestinationSelected: navigate,
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.map_outlined),
-          selectedIcon: Icon(Icons.map),
-          label: AppText.campus,
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.business_outlined),
-          selectedIcon: Icon(Icons.business),
-          label: AppText.indoors,
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.person_outline),
-          selectedIcon: Icon(Icons.person),
-          label: AppText.account,
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.report_outlined),
-          selectedIcon: Icon(Icons.report),
-          label: AppText.reports,
-        ),
-      ],
-    ),
-  );
+    );
+    final viewport = MediaQuery.sizeOf(context);
+    final rail =
+        viewport.width >= 1080 &&
+        viewport.height >= 570 &&
+        MediaQuery.textScalerOf(context).scale(13) <= 17;
+    const items = [
+      (Icons.map_outlined, Icons.map, AppText.campus),
+      (Icons.business_outlined, Icons.business, AppText.indoors),
+      (Icons.person_outline, Icons.person, AppText.account),
+      (Icons.report_outlined, Icons.report, AppText.reports),
+    ];
+    return Scaffold(
+      resizeToAvoidBottomInset: false,
+      body: Row(
+        children: [
+          if (rail)
+            NavigationRail(
+              key: const ValueKey('wideNavigation'),
+              selectedIndex: index,
+              onDestinationSelected: navigate,
+              backgroundColor: const Color(0xFF0A252F),
+              minWidth: 96,
+              labelType: NavigationRailLabelType.all,
+              groupAlignment: -0.65,
+              useIndicator: true,
+              indicatorColor: const Color(0xFF90E3C9),
+              selectedIconTheme: const IconThemeData(color: campus.navy),
+              unselectedIconTheme: const IconThemeData(
+                color: Color(0xFFB7CDCF),
+              ),
+              selectedLabelTextStyle: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+              ),
+              unselectedLabelTextStyle: const TextStyle(
+                color: Color(0xFFC7DBDB),
+                fontSize: 13,
+              ),
+              destinations: [
+                for (final item in items)
+                  NavigationRailDestination(
+                    icon: Icon(item.$1),
+                    selectedIcon: Icon(item.$2),
+                    label: Text(item.$3),
+                  ),
+              ],
+            ),
+          Expanded(key: const ValueKey('sectionBody'), child: pages),
+        ],
+      ),
+      bottomNavigationBar: rail
+          ? null
+          : NavigationBar(
+              selectedIndex: index,
+              onDestinationSelected: navigate,
+              backgroundColor: Colors.white,
+              indicatorColor: const Color(0xFFD8F4EA),
+              destinations: [
+                for (final item in items)
+                  NavigationDestination(
+                    icon: Icon(item.$1),
+                    selectedIcon: Icon(item.$2),
+                    label: item.$3,
+                  ),
+              ],
+            ),
+    );
+  }
 }

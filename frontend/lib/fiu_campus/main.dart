@@ -569,12 +569,13 @@ class _PilotPageState extends State<PilotPage> {
     );
   }
 
-  Widget map() {
+  Widget map(bool showZoom) {
     final path = journey?.points.map((p) => p.position).toList();
     return Stack(
       fit: StackFit.expand,
       children: [
         FlutterMap(
+          key: const ValueKey('campusMap'),
           mapController: controller,
           options: MapOptions(
             initialCameraFit: fit(points.values),
@@ -624,8 +625,8 @@ class _PilotPageState extends State<PilotPage> {
                 ])
                   Marker(
                     point: p.position,
-                    width: 36,
-                    height: 36,
+                    width: 44,
+                    height: 44,
                     child: marker(p),
                   ),
               ],
@@ -690,19 +691,55 @@ class _PilotPageState extends State<PilotPage> {
             ),
           ),
         Positioned(
-          top: 12,
-          right: 12,
+          top: 10,
+          right: 10,
           child: Material(
             color: Colors.white,
-            elevation: 2,
-            borderRadius: BorderRadius.circular(16),
-            child: IconButton(
-              tooltip: 'Show all points',
-              icon: const Icon(Icons.fit_screen),
-              onPressed: () => controller.fitCamera(fit(points.values)),
+            elevation: 3,
+            shadowColor: const Color(0x66102E38),
+            borderRadius: BorderRadius.circular(15),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Show all points',
+                  icon: const Icon(Icons.fit_screen),
+                  onPressed: () => controller.fitCamera(fit(points.values)),
+                ),
+                if (showZoom) ...[
+                  const SizedBox(width: 30, child: Divider(height: 1)),
+                  for (final delta in [1, -1])
+                    IconButton(
+                      tooltip: delta == 1 ? 'Zoom in' : 'Zoom out',
+                      onPressed: () {
+                        final camera = controller.camera;
+                        controller.move(
+                          camera.center,
+                          (camera.zoom + delta).clamp(1.0, 21.0).toDouble(),
+                        );
+                      },
+                      icon: Icon(delta == 1 ? Icons.add : Icons.remove),
+                    ),
+                ],
+              ],
             ),
           ),
         ),
+        if (focusMap)
+          Positioned(
+            left: 12,
+            bottom: 30,
+            child: FilledButton.icon(
+              key: const ValueKey('backToPlan'),
+              style: FilledButton.styleFrom(
+                backgroundColor: navy,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: busy ? null : toggleMap,
+              icon: const Icon(Icons.tune_rounded),
+              label: const Text('Planner'),
+            ),
+          ),
         if (tileError)
           const Positioned(
             top: 66,
@@ -850,54 +887,115 @@ class _PilotPageState extends State<PilotPage> {
   Widget picker(bool first) {
     final id = first ? start : end;
     final title = first ? AppText.from : AppText.to;
-    return Material(
-      color: const Color(0xFFF2F6F6),
+    return InkWell(
+      key: ValueKey(first ? 'from' : 'to'),
       borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        key: ValueKey(first ? 'from' : 'to'),
-        borderRadius: BorderRadius.circular(14),
-        onTap: busy ? null : () => choose(first),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-          child: Row(
-            children: [
-              Icon(
-                first ? Icons.trip_origin : Icons.flag_rounded,
+      onTap: busy ? null : () => choose(first),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+        child: Row(
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
                 color: first ? teal : blue,
+                shape: BoxShape.circle,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (id != null)
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          color: Color(0xFF4D676B),
-                          fontSize: 12,
-                        ),
-                      ),
-                    Text(
-                      id == null ? title : label(points[id]!),
-                      style: TextStyle(
-                        color: navy,
-                        fontSize: 16,
-                        fontWeight: id == null
-                            ? FontWeight.w500
-                            : FontWeight.bold,
+              child: ExcludeSemantics(
+                child: FittedBox(
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: Text(
+                      first ? 'A' : 'B',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
-              const Icon(Icons.expand_more, color: Color(0xFF506A6E), size: 20),
-            ],
-          ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (id != null)
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF476269),
+                      ),
+                    ),
+                  Text(
+                    id == null ? title : label(points[id]!),
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: id == null ? const Color(0xFF425C65) : navy,
+                      fontWeight: id == null
+                          ? FontWeight.w500
+                          : FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.expand_more_rounded,
+              size: 20,
+              color: Color(0xFF48666C),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  Widget routeFields() => Material(
+    color: const Color(0xFFF5F9F9),
+    shape: RoundedRectangleBorder(
+      side: const BorderSide(color: Color(0xFFD6E2E1)),
+      borderRadius: BorderRadius.circular(18),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            children: [
+              picker(true),
+              const Divider(height: 1, indent: 51, color: Color(0xFFD8E4E4)),
+              picker(false),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: 5),
+          child: IconButton(
+            tooltip: AppText.reverse,
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: teal,
+              side: const BorderSide(color: Color(0xFFD7E3E3)),
+            ),
+            onPressed: busy || (start == null && end == null)
+                ? null
+                : () => change(() {
+                    final old = start;
+                    start = end;
+                    end = old;
+                  }),
+            icon: const Icon(Icons.swap_vert_rounded),
+          ),
+        ),
+      ],
+    ),
+  );
 
   Widget profileChoice(String value) {
     final active = profile == value;
@@ -914,50 +1012,119 @@ class _PilotPageState extends State<PilotPage> {
         onPressed: busy
             ? null
             : () {
-                if (profile != value) {
+                if (!active) {
                   change(() => profile = value);
                 }
               },
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 76),
-          foregroundColor: active ? teal : navy,
-          backgroundColor: active ? const Color(0xFFE6F6F1) : Colors.white,
+          minimumSize: const Size(0, 56),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+          backgroundColor: active ? const Color(0xFFE3F6EF) : Colors.white,
+          foregroundColor: active ? const Color(0xFF005C50) : navy,
           side: BorderSide(
             color: active ? teal : const Color(0xFFCFDDDE),
-            width: active ? 1.8 : 1,
+            width: active ? 2 : 1,
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
           children: [
-            Row(
-              children: [
-                Icon(icons[value], size: 24),
-                const Spacer(),
-                if (active) const Icon(Icons.check_circle, size: 18),
-              ],
+            Icon(icons[value], size: 22),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                profiles[value]!,
+                textAlign: TextAlign.left,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
+              ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              profiles[value]!,
-              textAlign: TextAlign.left,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-            ),
+            if (active) const Icon(Icons.check_circle, size: 17),
           ],
         ),
       ),
     );
   }
 
-  Widget panel() {
+  Widget routeAction() => FilledButton(
+    key: const ValueKey('calculate'),
+    style: FilledButton.styleFrom(
+      minimumSize: const Size(0, 54),
+      backgroundColor: teal,
+      foregroundColor: Colors.white,
+      disabledBackgroundColor: const Color(0xFFE3EAE9),
+      disabledForegroundColor: const Color(0xFF506467),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    ),
+    onPressed: busy || start == null || end == null || start == end
+        ? null
+        : () => calculate(),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (busy)
+          const SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        else
+          const Icon(Icons.route_outlined),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            locating
+                ? 'Locating…'
+                : busy
+                ? AppText.calculating
+                : AppText.calculate,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget planner() => LayoutBuilder(
+    builder: (context, box) {
+      final pinned =
+          box.maxHeight >= 335 &&
+          MediaQuery.textScalerOf(context).scale(16) <= 22;
+      return Material(
+        key: const ValueKey('plannerSurface'),
+        color: Colors.white,
+        elevation: 6,
+        shadowColor: const Color(0x33102E38),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: panel(pinned)),
+            if (pinned)
+              DecoratedBox(
+                decoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: Color(0xFFE0E9E9))),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+                  child: routeAction(),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget panel(bool pinned) {
     final result = journey;
     return SingleChildScrollView(
       controller: panelScroll,
-      padding: const EdgeInsets.fromLTRB(22, 16, 22, 28),
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -987,37 +1154,94 @@ class _PilotPageState extends State<PilotPage> {
             Semantics(
               liveRegion: true,
               child: Container(
-                margin: const EdgeInsets.only(bottom: 16, top: 6),
+                margin: const EdgeInsets.only(bottom: 12, top: 6),
                 decoration: BoxDecoration(
-                  color: result != null ? navy : const Color(0xFFFFEFE5),
-                  borderRadius: BorderRadius.circular(16),
+                  gradient: result == null
+                      ? null
+                      : const LinearGradient(
+                          colors: [Color(0xFF10333E), Color(0xFF0C504F)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                  color: result == null ? const Color(0xFFFFF0E9) : null,
+                  borderRadius: BorderRadius.circular(18),
                 ),
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
                 child: result == null
-                    ? Text(
-                        error!,
-                        style: const TextStyle(color: Color(0xFF8A3011)),
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.info_outline_rounded,
+                            color: Color(0xFF8A3011),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              error!,
+                              style: const TextStyle(color: Color(0xFF8A3011)),
+                            ),
+                          ),
+                        ],
                       )
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.route_rounded,
+                                color: Color(0xFF96EACE),
+                                size: 20,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  choices.isEmpty
+                                      ? 'Route preview'
+                                      : choices
+                                            .firstWhere(
+                                              (choice) => identical(
+                                                choice.journey,
+                                                result,
+                                              ),
+                                              orElse: () => choices.first,
+                                            )
+                                            .label,
+                                  style: const TextStyle(
+                                    color: Color(0xFFC2F8E5),
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
                           Text(
                             '${result.metres.toStringAsFixed(1)} m',
                             style: const TextStyle(
-                              fontSize: 30,
-                              fontWeight: FontWeight.bold,
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
                               color: Colors.white,
                             ),
                           ),
                           Text(
                             '${profiles[profile]} · ${result.points.length - 1} segments',
-                            style: const TextStyle(color: Color(0xFFC8EAE5)),
+                            style: const TextStyle(color: Color(0xFFD2EDE8)),
                           ),
-                          for (final w in result.warnings)
-                            Text(
-                              w,
-                              style: const TextStyle(color: Color(0xFFFFD798)),
+                          for (final warning in result.warnings)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                warning,
+                                style: const TextStyle(
+                                  color: Color(0xFFFFD798),
+                                ),
+                              ),
                             ),
+                          const SizedBox(height: 12),
+                          const Divider(color: Color(0x447DE5C5), height: 1),
                           ExpansionTile(
                             iconColor: Colors.white,
                             collapsedIconColor: Colors.white,
@@ -1068,32 +1292,8 @@ class _PilotPageState extends State<PilotPage> {
                 style: const TextStyle(color: Color(0xFF4B6369)),
               ),
             ),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  children: [
-                    picker(true),
-                    const SizedBox(height: 10),
-                    picker(false),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: AppText.reverse,
-                icon: const Icon(Icons.swap_vert_rounded),
-                onPressed: busy || (start == null && end == null)
-                    ? null
-                    : () => change(() {
-                        final old = start;
-                        start = end;
-                        end = old;
-                      }),
-              ),
-            ],
-          ),
-          const SizedBox(height: 22),
-          const SizedBox(height: 8),
+          routeFields(),
+          const SizedBox(height: 10),
           OutlinedButton.icon(
             key: const ValueKey('routeFromLocation'),
             onPressed: busy || end == null ? null : locateAndRoute,
@@ -1109,6 +1309,7 @@ class _PilotPageState extends State<PilotPage> {
             style: const TextStyle(fontSize: 13, color: Color(0xFF425F64)),
           ),
 
+          const SizedBox(height: 18),
           const Text(
             AppText.profile,
             style: TextStyle(
@@ -1121,7 +1322,7 @@ class _PilotPageState extends State<PilotPage> {
           LayoutBuilder(
             builder: (_, size) {
               final single =
-                  size.maxWidth < 276 ||
+                  size.maxWidth < 300 ||
                   MediaQuery.textScalerOf(context).scale(14) > 20;
               return Wrap(
                 spacing: 10,
@@ -1168,25 +1369,7 @@ class _PilotPageState extends State<PilotPage> {
             ),
           ),
           const SizedBox(height: 14),
-          FilledButton.icon(
-            key: const ValueKey('calculate'),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(0, 54),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
-            onPressed: busy || start == null || end == null || start == end
-                ? null
-                : () => calculate(),
-            icon: const Icon(Icons.route_outlined),
-            label: Text(
-              locating
-                  ? 'Locating…'
-                  : (busy ? AppText.calculating : AppText.calculate),
-              style: const TextStyle(fontSize: 16),
-            ),
-          ),
+          if (!pinned) routeAction(),
           if (widget.showReports) ...[
             const SizedBox(height: 16),
             Row(
@@ -1244,27 +1427,123 @@ class _PilotPageState extends State<PilotPage> {
     );
   }
 
+  Size? _lastMapSize;
+  bool focusMap = false;
+
+  void toggleMap() {
+    setState(() => focusMap = !focusMap);
+  }
+
+  void _fitAfterResize() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || points.isEmpty || !controllerReady) {
+        return;
+      }
+      final current = journey;
+      if (current != null) {
+        controller.fitCamera(fit(current.points));
+      } else if (start != null && end != null) {
+        controller.fitCamera(fit([points[start]!, points[end]!]));
+      } else if (start != null || end != null) {
+        controller.move(points[(start ?? end)!]!.position, 19);
+      } else {
+        controller.fitCamera(fit(points.values));
+      }
+    });
+  }
+
+  bool get controllerReady => mapSurfaceKey.currentContext != null;
+  final mapSurfaceKey = GlobalKey();
+
+  Widget workspace(BuildContext context, BoxConstraints size) {
+    final wide =
+        size.maxWidth >= 800 || (size.maxWidth >= 600 && size.maxHeight < 420);
+    final width = wide
+        ? (size.maxWidth * .34).clamp(316.0, 428.0).toDouble()
+        : size.maxWidth;
+    final mapHeight = wide || focusMap
+        ? size.maxHeight
+        : (size.maxHeight * .41)
+              .clamp(148.0, double.infinity)
+              .clamp(0.0, size.maxHeight * .65)
+              .toDouble();
+    final mapWidth = size.maxWidth - (wide && !focusMap ? width : 0.0);
+    final nextSize = Size(mapWidth, mapHeight);
+    final previousSize = _lastMapSize;
+    if (mapWidth >= 160 &&
+        mapHeight >= 140 &&
+        MediaQuery.viewInsetsOf(context).bottom == 0) {
+      _lastMapSize = nextSize;
+      if (previousSize != null && previousSize != nextSize) {
+        _fitAfterResize();
+      }
+    }
+    return Stack(
+      children: [
+        Positioned(
+          left: wide && !focusMap ? width : 0,
+          top: 0,
+          right: 0,
+          height: mapHeight,
+          child: ColoredBox(
+            key: mapSurfaceKey,
+            color: const Color(0xFFE8F2EE),
+            child: map(mapHeight >= 255),
+          ),
+        ),
+        if (!focusMap)
+          Positioned(
+            left: 0,
+            top: wide ? 0 : mapHeight,
+            bottom: 0,
+            width: width,
+            child: planner(),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       backgroundColor: navy,
       foregroundColor: Colors.white,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
+      titleSpacing: 0,
       leading: const Icon(
         Icons.explore_rounded,
         color: Color(0xFF8FE5C7),
         size: 32,
       ),
-      titleSpacing: 0,
       title: const Text(
         'FIU Campus',
-        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 20,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.5,
+        ),
       ),
       actions: [
+        if (points.isNotEmpty)
+          IconButton(
+            key: const ValueKey('expandCampusMap'),
+            tooltip: focusMap ? 'Show route planner' : 'Expand map',
+            icon: Icon(
+              focusMap
+                  ? Icons.close_fullscreen_rounded
+                  : Icons.open_in_full_rounded,
+            ),
+            onPressed: busy ? null : toggleMap,
+          ),
         IconButton(
           tooltip: 'Refresh data',
           onPressed: busy ? null : load,
           icon: const Icon(Icons.refresh),
         ),
+        const SizedBox(width: 6),
       ],
     ),
     body: SafeArea(
@@ -1272,11 +1551,27 @@ class _PilotPageState extends State<PilotPage> {
         children: [
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-            color: const Color(0xFFFFF1D1),
-            child: const Text(
-              AppText.campusWarning,
-              style: TextStyle(color: Color(0xFF684000)),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            color: const Color(0xFFFFF4DA),
+            child: const Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  color: Color(0xFF7D4F00),
+                  size: 18,
+                ),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    AppText.campusWarning,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.35,
+                      color: Color(0xFF664000),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           Expanded(
@@ -1288,6 +1583,12 @@ class _PilotPageState extends State<PilotPage> {
                             padding: const EdgeInsets.all(24),
                             child: Column(
                               children: [
+                                const Icon(
+                                  Icons.cloud_off_outlined,
+                                  size: 36,
+                                  color: teal,
+                                ),
+                                const SizedBox(height: 12),
                                 Text(
                                   error ?? 'No data',
                                   textAlign: TextAlign.center,
@@ -1301,29 +1602,7 @@ class _PilotPageState extends State<PilotPage> {
                             ),
                           ),
                   )
-                : LayoutBuilder(
-                    builder: (context, size) {
-                      if (size.maxWidth >= 820 ||
-                          (size.maxWidth >= 580 && size.maxHeight < 380)) {
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            SizedBox(
-                              width: size.maxWidth >= 820 ? 410 : 310,
-                              child: panel(),
-                            ),
-                            Expanded(child: map()),
-                          ],
-                        );
-                      }
-                      return Column(
-                        children: [
-                          Expanded(flex: 4, child: map()),
-                          Expanded(flex: 6, child: panel()),
-                        ],
-                      );
-                    },
-                  ),
+                : LayoutBuilder(builder: workspace),
           ),
         ],
       ),
