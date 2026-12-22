@@ -1,3 +1,5 @@
+import 'dart:async' show Timer;
+import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:flutter/foundation.dart' show mapEquals;
 import '../app_text.dart';
 import 'package:material_ui/material_ui.dart';
@@ -75,6 +77,106 @@ class _PilotPageState extends State<PilotPage> {
   int routeRevision = 0;
   bool locating = false;
   String? gpsNote;
+  CampusFix? _position;
+  String? _positionInfo;
+  Timer? _positionExpiry;
+
+  void _forgetPosition() {
+    _positionExpiry?.cancel();
+    _positionExpiry = null;
+    _position = null;
+    _positionInfo = null;
+  }
+
+  void _backToCampus() {
+    setState(_forgetPosition);
+    if (controllerReady && points.isNotEmpty) {
+      controller.fitCamera(fit(points.values));
+    }
+  }
+
+  void _showReading(CampusFix fix, String message) {
+    final point = LatLng(fix.lat, fix.lon);
+    final remaining =
+        const Duration(minutes: 1) -
+        DateTime.now().difference(fix.measuredAt).abs();
+    if (remaining <= Duration.zero) {
+      throw const LocationProblem('This location is out of date. Try again.');
+    }
+    setState(() {
+      _forgetPosition();
+      _position = fix;
+      _positionInfo = message;
+    });
+    _positionExpiry = Timer(remaining, () {
+      if (mounted && identical(_position, fix)) {
+        _backToCampus();
+      }
+    });
+    if (controllerReady) {
+      final zoom = fix.accuracy <= 25
+          ? 18.0
+          : fix.accuracy <= 100
+          ? 16.0
+          : fix.accuracy <= 500
+          ? 14.0
+          : fix.accuracy <= 3000
+          ? 11.0
+          : 8.0;
+      controller.move(point, zoom);
+    }
+  }
+
+  Widget _readingLayer(CampusFix reading) {
+    final point = LatLng(reading.lat, reading.lon);
+    return IgnorePointer(
+      key: const ValueKey('positionPreview'),
+      child: CircleLayer(
+        circles: [
+          if (reading.accuracy <= 10000)
+            CircleMarker(
+              point: point,
+              radius: reading.accuracy,
+              useRadiusInMeter: true,
+              color: const Color(0x192563EB),
+              borderColor: const Color(0x992563EB),
+              borderStrokeWidth: 1.5,
+            ),
+          CircleMarker(
+            point: point,
+            radius: 8,
+            color: const Color(0xFF1756B4),
+            borderColor: Colors.white,
+            borderStrokeWidth: 3,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _readingCard() => Container(
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+    decoration: BoxDecoration(
+      color: const Color(0xFFEAF2FF),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: Text(_positionInfo!, style: const TextStyle(color: navy)),
+        ),
+        TextButton.icon(
+          key: const ValueKey('backToCampus'),
+          onPressed: _backToCampus,
+          icon: const Icon(Icons.fit_screen),
+          label: const Text('Back to campus'),
+        ),
+      ],
+    ),
+  );
 
   void _clearRoutes() {
     routeRevision++;
@@ -133,6 +235,7 @@ class _PilotPageState extends State<PilotPage> {
     if (widget.accountProfile == oldWidget.accountProfile) {
       return;
     }
+    _forgetPosition();
     if (gpsNote != null) {
       start = null;
       gpsNote = null;
@@ -154,6 +257,7 @@ class _PilotPageState extends State<PilotPage> {
 
   @override
   void dispose() {
+    _forgetPosition();
     panelScroll.dispose();
     if (widget.transport == null) {
       client.close();
@@ -172,6 +276,7 @@ class _PilotPageState extends State<PilotPage> {
       error = null;
       _clearRoutes();
       gpsNote = null;
+      _forgetPosition();
       start = end = null;
       points = {};
       obstacles = [];
@@ -273,16 +378,23 @@ class _PilotPageState extends State<PilotPage> {
 
   Future<void> locateAndRoute() async {
     final destination = end;
-    if (busy || destination == null) {
+    if (busy || points.isEmpty) {
       return;
+    }
+    if (_position != null) {
+      _backToCampus();
     }
     setState(() {
       busy = true;
       locating = true;
       error = null;
-      _clearRoutes();
-      gpsNote = null;
-      start = null;
+      if (destination != null) {
+        _clearRoutes();
+        if (gpsNote != null) {
+          start = null;
+        }
+        gpsNote = null;
+      }
     });
     final revision = routeRevision;
     final requested = profile;
@@ -299,6 +411,39 @@ class _PilotPageState extends State<PilotPage> {
         ),
       );
       if (!valid()) {
+        return;
+      }
+      fix.validateReading();
+      if (fix.lat.abs() > 85.05112878) {
+        throw const LocationProblem(
+          'Location is outside the map. Select a starting point.',
+        );
+      }
+      final accuracy = 'Estimated accuracy: ±${fix.accuracy.ceil()} m.';
+      final nearby = points.values.any(
+        (p) =>
+            fix.metresTo(p.position.latitude, p.position.longitude) <=
+            gpsLimitMetres,
+      );
+      if (fix.accuracy > gpsLimitMetres) {
+        _showReading(
+          fix,
+          '$accuracy Too imprecise for routing. Try outdoors or select a starting point manually.',
+        );
+        return;
+      }
+      if (!nearby) {
+        _showReading(
+          fix,
+          '$accuracy No campus point within $gpsLimitMetres m. Select a starting point manually.',
+        );
+        return;
+      }
+      if (destination == null) {
+        _showReading(
+          fix,
+          '$accuracy Blue dot: one location reading. Select a destination, then tap “Route from my location”.',
+        );
         return;
       }
       final result = await api.routeFromFix(
@@ -338,6 +483,9 @@ class _PilotPageState extends State<PilotPage> {
   }
 
   void change(VoidCallback action) {
+    if (!busy && _position != null) {
+      _backToCampus();
+    }
     if (busy) {
       return;
     }
@@ -631,6 +779,7 @@ class _PilotPageState extends State<PilotPage> {
                   ),
               ],
             ),
+            if (_position case final reading?) _readingLayer(reading),
             if (obstacles.any((o) => o.position != null))
               MarkerLayer(
                 markers: [
@@ -1150,6 +1299,7 @@ class _PilotPageState extends State<PilotPage> {
               ),
             ],
           ),
+          if (_positionInfo != null) _readingCard(),
           if (result != null || error != null)
             Semantics(
               liveRegion: true,
@@ -1296,19 +1446,22 @@ class _PilotPageState extends State<PilotPage> {
           const SizedBox(height: 10),
           OutlinedButton.icon(
             key: const ValueKey('routeFromLocation'),
-            onPressed: busy || end == null ? null : locateAndRoute,
+            onPressed: busy ? null : locateAndRoute,
             icon: const Icon(Icons.my_location),
             label: Text(
-              locating ? 'Finding location…' : 'Route from my location',
+              locating
+                  ? 'Finding location…'
+                  : end == null
+                  ? 'Show my location'
+                  : 'Route from my location',
             ),
           ),
           Text(
             end == null
-                ? 'Select a destination to use your location.'
-                : 'Uses one location reading. Near campus, your coordinates are sent to the route server.',
+                ? 'One reading for the map only. Map tiles may reveal the area you view.'
+                : 'Takes a new reading. Only precise, nearby coordinates are sent to the route server.',
             style: const TextStyle(fontSize: 13, color: Color(0xFF425F64)),
           ),
-
           const SizedBox(height: 18),
           const Text(
             AppText.profile,

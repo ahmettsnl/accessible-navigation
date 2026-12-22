@@ -19,20 +19,31 @@ class CampusFix {
   final DateTime measuredAt;
   const CampusFix(this.lat, this.lon, this.accuracy, this.measuredAt);
 
-  void validate() {
+  void validateReading() {
     if (!lat.isFinite || !lon.isFinite || lat.abs() > 90 || lon.abs() > 180) {
       throw const LocationProblem(
         'Invalid coordinates. Choose a starting point manually.',
       );
     }
-    if (!accuracy.isFinite || accuracy <= 0 || accuracy > gpsLimitMetres) {
+    if (!accuracy.isFinite || accuracy <= 0) {
       throw const LocationProblem(
-        'Location is too imprecise. Try outdoors or select a starting point.',
+        'Location accuracy is unknown. Select a starting point manually.',
       );
     }
     if (DateTime.now().difference(measuredAt).abs() >
         const Duration(minutes: 1)) {
       throw const LocationProblem('This location is out of date. Try again.');
+    }
+  }
+
+  // A coarse reading can be displayed but must never authorize a route.
+  void validate() {
+    validateReading();
+    if (accuracy > gpsLimitMetres) {
+      throw LocationProblem(
+        'Location is too imprecise (±${accuracy.ceil()} m). '
+        'Routing requires ±$gpsLimitMetres m or better. Try outdoors or select a starting point.',
+      );
     }
   }
 
@@ -47,7 +58,7 @@ class CampusFix {
 
 Future<CampusFix> readCampusFix() async {
   const denied = LocationProblem(
-    'Location access denied. Allow location in settings or choose a starting point.',
+    'Location access denied. Allow location in your browser and device settings or select a starting point.',
   );
   try {
     if (!kIsWeb) {
@@ -79,7 +90,7 @@ Future<CampusFix> readCampusFix() async {
     rethrow;
   } catch (_) {
     throw const LocationProblem(
-      'Location unavailable. Check permissions or choose a starting point.',
+      'Location unavailable. Check device location services and site permissions, or select a starting point.',
     );
   }
 }
