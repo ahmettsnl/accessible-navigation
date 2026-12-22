@@ -11,6 +11,7 @@ import '../fiu_pilot/api.dart';
 import '../fiu_pilot/campus_location.dart';
 import '../fiu_reports/public_api.dart';
 import '../fiu_reports/report_api.dart' show ReportError;
+import 'directions.dart';
 import 'plan.dart';
 import '../fiu_archimap/geometry.dart' as g;
 import 'places.dart';
@@ -76,7 +77,96 @@ class _PilotPageState extends State<PilotPage> {
   RoutePreferences preferences = const RoutePreferences();
   int sessionRevision = 0;
   String? error;
-  Journey? journey;
+  Journey? _journey;
+  Journey? get journey => _journey;
+  List<CampusLeg> _legs = const [];
+  int _legIndex = 0;
+  set journey(Journey? value) {
+    _journey = value;
+    _legs = value == null ? const [] : campusLegs(value);
+    _legIndex = 0;
+  }
+
+  Widget _guide(Journey current) {
+    final leg = _legs[_legIndex];
+    final done = _legIndex == _legs.length - 1;
+    final symbol = switch (leg.move) {
+      CampusMove.start => Icons.explore_outlined,
+      CampusMove.left => Icons.turn_left,
+      CampusMove.right => Icons.turn_right,
+      CampusMove.back => Icons.u_turn_left,
+      CampusMove.arrive => Icons.flag_outlined,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 12),
+        Text(
+          'Directions · ${_legIndex + 1} of ${_legs.length}',
+          style: const TextStyle(color: Color(0xffb6efdf)),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Icon(symbol, color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  leg.instruction(label(current.points.last)),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Preview only · No live tracking',
+          style: TextStyle(color: Color(0xffc3dede), fontSize: 13),
+        ),
+        if (_legs.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                OutlinedButton(
+                  key: const ValueKey('campusPrevious'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white54,
+                    side: const BorderSide(color: Colors.white54),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                  onPressed: _legIndex == 0
+                      ? null
+                      : () => setState(() => _legIndex--),
+                  child: const Text('Previous'),
+                ),
+                FilledButton(
+                  key: const ValueKey('campusNext'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xffa1efdb),
+                    foregroundColor: const Color(0xff072e33),
+                  ),
+                  onPressed: () =>
+                      setState(() => _legIndex = done ? 0 : _legIndex + 1),
+                  child: Text(done ? 'Restart' : 'Next'),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
   List<RouteOption> choices = const [];
   int routeRevision = 0;
   bool locating = false;
@@ -783,6 +873,14 @@ class _PilotPageState extends State<PilotPage> {
                     borderStrokeWidth: 2,
                     borderColor: Colors.white,
                   ),
+                  if (_legs.isNotEmpty && _legs[_legIndex].path.length > 1)
+                    Polyline(
+                      points: _legs[_legIndex].path,
+                      strokeWidth: 8,
+                      color: const Color(0xff007568),
+                      borderStrokeWidth: 2,
+                      borderColor: Colors.white,
+                    ),
                 ],
               ),
             MarkerLayer(
@@ -1413,6 +1511,8 @@ class _PilotPageState extends State<PilotPage> {
                               ),
                             ),
                           const SizedBox(height: 12),
+                          if (_legs.isNotEmpty) _guide(result),
+                          const SizedBox(height: 8),
                           const Divider(color: Color(0x447DE5C5), height: 1),
                           ExpansionTile(
                             iconColor: Colors.white,
