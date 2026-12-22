@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import '../fiu_campus/main.dart' as campus;
 import '../fiu_indoor/indoor.dart';
-import '../fiu_pilot/api.dart' show PilotApi;
+import '../fiu_pilot/api.dart' show PilotApi, profiles;
 import '../fiu_reports/report_api.dart';
 import '../fiu_reports/reports.dart';
 import '../fiu_reports/moderation.dart';
@@ -60,6 +60,13 @@ class _AccountShellState extends State<AccountShell> {
   late final client = widget.authClient ?? http.Client();
   late final api = AuthApi(client);
   Session? session;
+  String _mobility = 'standard';
+  void _shareMobility(String value) {
+    if (profiles.containsKey(value) && _mobility != value) {
+      setState(() => _mobility = value);
+    }
+  }
+
   int index = 0;
   bool visited = false;
   bool openedReports = false;
@@ -77,6 +84,13 @@ class _AccountShellState extends State<AccountShell> {
       }
       if (value?.role != 'Administrator' || value?.email != session?.email) {
         reviewingReports = false;
+      }
+      if (value?.email != session?.email ||
+          value?.profile != session?.profile ||
+          value == null) {
+        _mobility = profiles.containsKey(value?.profile)
+            ? value!.profile!
+            : 'standard';
       }
       session = value;
     });
@@ -128,6 +142,8 @@ class _AccountShellState extends State<AccountShell> {
           context: context,
           removeBottom: index != 0,
           child: campus.PilotPage(
+            sharedMobility: _mobility,
+            onMobilityChanged: _shareMobility,
             transport: widget.mapClient,
             showTiles: widget.showTiles,
             onReport: report,
@@ -142,7 +158,10 @@ class _AccountShellState extends State<AccountShell> {
           MediaQuery.removeViewInsets(
             context: context,
             removeBottom: index != 1,
-            child: const IndoorPage(),
+            child: IndoorPage(
+              mobility: _mobility,
+              onMobilityChanged: _shareMobility,
+            ),
           )
         else
           const SizedBox.shrink(),
