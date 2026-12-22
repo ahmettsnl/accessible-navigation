@@ -1,0 +1,7 @@
+<resources>
+    <style name="FiuLaunchTheme" parent="@style/LaunchTheme">
+        <item name="android:windowBackground">@color/fiu_launch_navy</item>
+        <item name="android:windowSplashScreenBackground">@color/fiu_launch_navy</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/fiu_compass</item>
+    </style>
+</resources>
