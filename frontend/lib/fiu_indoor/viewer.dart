@@ -4,6 +4,7 @@ import 'data.dart';
 
 class FloorViewer extends StatefulWidget {
   final Level floor;
+  final List<Offset> active;
   final List<Offset> line;
   final String first;
   final String last;
@@ -11,6 +12,7 @@ class FloorViewer extends StatefulWidget {
   const FloorViewer({
     super.key,
     required this.floor,
+    this.active = const [],
     required this.line,
     required this.first,
     required this.last,
@@ -126,6 +128,7 @@ class _FloorViewerState extends State<FloorViewer> {
                             valueListenable: transform,
                             builder: (_, value, child) => CustomPaint(
                               painter: _Line(
+                                widget.active,
                                 widget.line,
                                 widget.first,
                                 widget.last,
@@ -183,7 +186,8 @@ class _Line extends CustomPainter {
   final List<Offset> points;
   final String first, last;
   final double scale;
-  _Line(this.points, this.first, this.last, this.scale);
+  final List<Offset> active;
+  _Line(this.active, this.points, this.first, this.last, this.scale);
   @override
   void paint(Canvas canvas, Size size) {
     if (points.isEmpty) {
@@ -208,6 +212,32 @@ class _Line extends CustomPainter {
         stroke
           ..color = blue
           ..strokeWidth = 5 / scale,
+      );
+    }
+
+    if (active.isNotEmpty) {
+      if (active.length > 1) {
+        final highlight = Path()..addPolygon(active, false);
+        canvas.drawPath(
+          highlight,
+          stroke
+            ..color = Colors.white
+            ..strokeWidth = 11 / scale,
+        );
+        canvas.drawPath(
+          highlight,
+          stroke
+            ..color = teal
+            ..strokeWidth = 7 / scale,
+        );
+      }
+      canvas.drawCircle(
+        active.last,
+        18 / scale,
+        Paint()
+          ..color = const Color(0xFFBA5700)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3 / scale,
       );
     }
     void pin(Offset p, String title, Color color) {
@@ -236,6 +266,7 @@ class _Line extends CustomPainter {
 
   @override
   bool shouldRepaint(_Line oldDelegate) =>
+      oldDelegate.active != active ||
       oldDelegate.points != points ||
       oldDelegate.first != first ||
       oldDelegate.last != last ||

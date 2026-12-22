@@ -46,6 +46,8 @@ class PilotPage extends StatefulWidget {
     super.key,
     this.transport,
     this.locationReader,
+    this.sharedMobility,
+    this.onMobilityChanged,
     this.accountProfile,
     this.onReport,
     this.showTiles = true,
@@ -54,6 +56,8 @@ class PilotPage extends StatefulWidget {
   });
   final http.Client? transport;
   final LocationReader? locationReader;
+  final String? sharedMobility;
+  final ValueChanged<String>? onMobilityChanged;
   final String? accountProfile;
   final ValueChanged<int?>? onReport;
   final bool showTiles, showReports;
@@ -216,7 +220,9 @@ class _PilotPageState extends State<PilotPage> {
   @override
   void initState() {
     super.initState();
-    if (profiles.containsKey(widget.accountProfile)) {
+    if (profiles.containsKey(widget.sharedMobility)) {
+      profile = widget.sharedMobility!;
+    } else if (profiles.containsKey(widget.accountProfile)) {
       profile = widget.accountProfile!;
     }
     load();
@@ -230,6 +236,21 @@ class _PilotPageState extends State<PilotPage> {
       _clearRoutes();
       if (points.isNotEmpty) {
         refreshObstacles();
+      }
+    }
+    if (widget.accountProfile == oldWidget.accountProfile &&
+        widget.sharedMobility != oldWidget.sharedMobility &&
+        widget.sharedMobility != profile &&
+        profiles.containsKey(widget.sharedMobility)) {
+      profile = widget.sharedMobility!;
+      if (gpsNote != null) {
+        start = null;
+        gpsNote = null;
+      }
+      _forgetPosition();
+      _clearRoutes();
+      if (points.isNotEmpty) {
+        error = null;
       }
     }
     if (widget.accountProfile == oldWidget.accountProfile) {
@@ -1163,6 +1184,7 @@ class _PilotPageState extends State<PilotPage> {
             : () {
                 if (!active) {
                   change(() => profile = value);
+                  widget.onMobilityChanged?.call(value);
                 }
               },
         style: OutlinedButton.styleFrom(
