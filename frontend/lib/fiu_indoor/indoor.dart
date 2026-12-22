@@ -1,6 +1,8 @@
 import '../app_text.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../fiu_campus/places.dart' show searchable, localName;
+import '../fiu_pilot/api.dart' show profiles;
+import 'directions.dart';
 import 'data.dart';
 import 'route.dart';
 import 'viewer.dart';
@@ -9,7 +11,13 @@ const _ink = Color(0xFF102E38);
 const _green = Color(0xFF006D5F);
 
 class IndoorPage extends StatefulWidget {
-  const IndoorPage({super.key});
+  final String mobility;
+  final ValueChanged<String>? onMobilityChanged;
+  const IndoorPage({
+    super.key,
+    this.mobility = 'standard',
+    this.onMobilityChanged,
+  });
   @override
   State<IndoorPage> createState() => _IndoorPageState();
 }
@@ -20,13 +28,299 @@ class _IndoorPageState extends State<IndoorPage> {
   Map<Level, List<Offset>> lines = {};
   bool get cross => a != null && b != null && a!.floor != b!.floor;
 
+  final _scroll = ScrollController();
+  late String _profile = widget.mobility;
+  late bool _fewer = fewerByDefault(_profile);
+  List<IndoorStep> _steps = const [];
+  int _index = 0;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(IndoorPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.mobility != oldWidget.mobility && widget.mobility != _profile) {
+      _profile = widget.mobility;
+      _fewer = fewerByDefault(_profile);
+      _refreshPlan();
+    }
+  }
+
+  void _refreshPlan() {
+    _index = 0;
+    floor = a?.floor ?? b?.floor ?? floor;
+    lines = {};
+    _steps = const [];
+    if (a != null && b != null) {
+      lines = indoorPath(a!, b!, fewerTurns: _fewer);
+      _steps = indoorSteps(a!, b!, lines);
+    }
+  }
+
+  void _top() {
+    if (_scroll.hasClients) {
+      _scroll.jumpTo(0);
+    }
+  }
+
   void select(Place? from, Place? to) {
     setState(() {
       a = from;
       b = to;
-      lines = from != null && to != null ? preview(from, to) : {};
-      floor = from?.floor ?? to?.floor ?? floor;
+      _refreshPlan();
     });
+    _top();
+  }
+
+  void _go(int index) {
+    setState(() {
+      _index = index;
+      floor = _steps[index].floor;
+    });
+  }
+
+  void _switchFloor(Level next) {
+    setState(() {
+      floor = next;
+      final target = _steps.indexWhere((s) => s.floor == next);
+      if (target >= 0) {
+        _index = target;
+      }
+    });
+    _top();
+  }
+
+  void _choose(String value) {
+    if (value == _profile) {
+      return;
+    }
+    setState(() {
+      _profile = value;
+      _fewer = fewerByDefault(value);
+      _refreshPlan();
+    });
+    widget.onMobilityChanged?.call(value);
+    if (_steps.isNotEmpty) {
+      _top();
+    }
+  }
+
+  Widget _mobility() {
+    const icons = {
+      'standard': Icons.directions_walk_rounded,
+      'wheelchair': Icons.accessible_forward,
+      'crutches': Icons.accessibility_new_rounded,
+      'limited_mobility': Icons.elderly,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          AppText.profile,
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.bold,
+            color: _ink,
+          ),
+        ),
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (context, box) {
+            final single =
+                box.maxWidth < 300 ||
+                MediaQuery.textScalerOf(context).scale(14) > 18;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final entry in profiles.entries)
+                  SizedBox(
+                    width: single ? box.maxWidth : (box.maxWidth - 8) / 2,
+                    child: Semantics(
+                      selected: _profile == entry.key,
+                      child: OutlinedButton(
+                        key: ValueKey('indoor-${entry.key}'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 10,
+                          ),
+                          minimumSize: const Size(0, 54),
+                          backgroundColor: _profile == entry.key
+                              ? const Color(0xFFE2F6F0)
+                              : Colors.white,
+                          foregroundColor: _profile == entry.key
+                              ? _green
+                              : _ink,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                          side: BorderSide(
+                            color: _profile == entry.key
+                                ? _green
+                                : const Color(0xFFB8CBC9),
+                            width: _profile == entry.key ? 2 : 1,
+                          ),
+                        ),
+                        onPressed: () => _choose(entry.key),
+                        child: Row(
+                          children: [
+                            Icon(icons[entry.key], size: 19),
+                            const SizedBox(width: 5),
+                            Expanded(child: Text(entry.value)),
+                            if (_profile == entry.key)
+                              const Icon(Icons.check_circle, size: 16),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        SwitchListTile.adaptive(
+          key: const ValueKey('indoorFewerTurns'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Prefer fewer turns'),
+          subtitle: Text(
+            _fewer
+                ? 'May take a longer corridor.'
+                : 'Use the shortest path on the plan.',
+          ),
+          value: _fewer,
+          onChanged: (value) {
+            setState(() {
+              _fewer = value;
+              _refreshPlan();
+            });
+            if (_steps.isNotEmpty) {
+              _top();
+            }
+          },
+        ),
+        Text(indoorHint(_profile), style: const TextStyle(color: _ink)),
+      ],
+    );
+  }
+
+  Widget _directions() {
+    final step = _steps[_index];
+    if (floor != step.floor) {
+      return OutlinedButton(
+        onPressed: () => _go(_index),
+        child: Text('Resume on ${step.floor.label}'),
+      );
+    }
+    final icon = switch (step.move) {
+      Move.start => Icons.trip_origin,
+      Move.exit => Icons.meeting_room_outlined,
+      Move.left => Icons.turn_left,
+      Move.right => Icons.turn_right,
+      Move.lift => Icons.elevator_outlined,
+      Move.arrive => Icons.flag,
+    };
+    final last = _index == _steps.length - 1;
+    return Container(
+      key: const ValueKey('indoorDirections'),
+      decoration: BoxDecoration(
+        color: _ink,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Step ${_index + 1} of ${_steps.length} · ${step.floor.label}',
+                  style: const TextStyle(
+                    color: Color(0xFFA5EED8),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Icon(icon, color: Colors.white, size: 28),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        step.text,
+                        key: const ValueKey('indoorStepText'),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          LinearProgressIndicator(
+            value: (_index + 1) / _steps.length,
+            color: const Color(0xFF8FE5C7),
+            backgroundColor: const Color(0xFF486066),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  key: const ValueKey('indoorPrevious'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white54,
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                  ),
+                  onPressed: _index == 0 ? null : () => _go(_index - 1),
+                  child: const Text('Previous'),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: FilledButton(
+                  key: const ValueKey('indoorNext'),
+                  style: FilledButton.styleFrom(
+                    foregroundColor: _ink,
+                    backgroundColor: const Color(0xFF98E9CF),
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                  ),
+                  onPressed: () => _go(last ? 0 : _index + 1),
+                  child: Text(
+                    last
+                        ? 'Restart'
+                        : step.move == Move.lift
+                        ? 'Next floor'
+                        : 'Next',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${profiles[_profile]} · ${_fewer ? "Fewer turns" : "Shortest path"}',
+            style: const TextStyle(color: Color(0xFFCAE8E5)),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> pick(bool first) async {
@@ -175,6 +469,7 @@ class _IndoorPageState extends State<IndoorPage> {
   }
 
   Widget panel() => SingleChildScrollView(
+    controller: _scroll,
     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -202,6 +497,7 @@ class _IndoorPageState extends State<IndoorPage> {
             ),
           ],
         ),
+        if (_steps.isNotEmpty) ...[_directions(), const SizedBox(height: 12)],
         field(true),
         const SizedBox(height: 8),
         field(false),
@@ -225,7 +521,7 @@ class _IndoorPageState extends State<IndoorPage> {
           const SizedBox(height: 8),
           FilledButton.icon(
             onPressed: () =>
-                setState(() => floor = floor == a!.floor ? b!.floor : a!.floor),
+                _switchFloor(floor == a!.floor ? b!.floor : a!.floor),
             icon: const Icon(Icons.layers),
             label: Text(
               floor == a!.floor
@@ -253,6 +549,7 @@ class _IndoorPageState extends State<IndoorPage> {
             ),
           ),
         ],
+        _mobility(),
         const SizedBox(height: 14),
         Text(
           '${places.where((p) => p.floor == floor).length} marked places · ${floor.label}',
@@ -287,6 +584,9 @@ class _IndoorPageState extends State<IndoorPage> {
       line: line,
       first: first,
       last: last,
+      active: _steps.isNotEmpty && _steps[_index].floor == floor
+          ? _steps[_index].segment
+          : const <Offset>[],
       description: summary(),
     );
     return Scaffold(
@@ -320,7 +620,7 @@ class _IndoorPageState extends State<IndoorPage> {
                       ButtonSegment(value: l, label: Text(l.label)),
                   ],
                   selected: {floor},
-                  onSelectionChanged: (v) => setState(() => floor = v.first),
+                  onSelectionChanged: (v) => _switchFloor(v.first),
                 ),
               ),
             ),

@@ -4,7 +4,7 @@ import 'package:accessible_navigation/fiu_reports/moderation_api.dart';
 import 'package:accessible_navigation/fiu_reports/moderation.dart';
 import 'package:accessible_navigation/fiu_reports/public_api.dart';
 import 'package:accessible_navigation/fiu_reports/report_api.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

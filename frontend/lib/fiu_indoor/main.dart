@@ -1,5 +1,5 @@
 import '../app_text.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../fiu_campus/main.dart' as campus;
 import 'indoor.dart';
 
@@ -40,13 +40,22 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int index = 0;
   bool visited = false;
+  String _mobility = 'standard';
+  void _shareMobility(String value) => setState(() => _mobility = value);
+
   @override
   Widget build(BuildContext context) => Scaffold(
     body: IndexedStack(
       index: index,
       children: [
-        const campus.PilotPage(),
-        if (visited) const IndoorPage() else const SizedBox.shrink(),
+        campus.PilotPage(
+          sharedMobility: _mobility,
+          onMobilityChanged: _shareMobility,
+        ),
+        if (visited)
+          IndoorPage(mobility: _mobility, onMobilityChanged: _shareMobility)
+        else
+          const SizedBox.shrink(),
       ],
     ),
     bottomNavigationBar: NavigationBar(
