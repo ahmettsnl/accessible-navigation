@@ -12,6 +12,7 @@ import '../fiu_pilot/campus_location.dart';
 import '../fiu_reports/public_api.dart';
 import '../fiu_reports/report_api.dart' show ReportError;
 import 'directions.dart';
+import 'map_views.dart';
 import 'plan.dart';
 import '../fiu_archimap/geometry.dart' as g;
 import 'places.dart';
@@ -282,7 +283,9 @@ class _PilotPageState extends State<PilotPage> {
   final panelScroll = ScrollController();
   String label(StopPoint point) => isPilot ? pointName(point) : point.label;
   bool tileError = false;
-  bool showPlan = true;
+  CampusView _view = CampusView.plan;
+  bool get showPlan => _view == CampusView.plan;
+  bool get _contrast => isPilot && _view == CampusView.contrast;
   List<PublicObstacle> obstacles = [];
   bool loadingObstacles = false;
   String? obstacleError;
@@ -298,7 +301,6 @@ class _PilotPageState extends State<PilotPage> {
       );
 
   void overview() {
-    setState(() => showPlan = true);
     controller.fitCamera(
       CameraFit.coordinates(
         coordinates: g.sheet,
@@ -841,7 +843,7 @@ class _PilotPageState extends State<PilotPage> {
             maxZoom: 21,
           ),
           children: [
-            if (widget.showTiles)
+            if (widget.showTiles && !_contrast)
               TileLayer(
                 urlTemplate: const String.fromEnvironment(
                   'TILE_URL',
@@ -862,6 +864,7 @@ class _PilotPageState extends State<PilotPage> {
                   });
                 },
               ),
+            if (_contrast) const ContrastPlan(),
             if (isPilot && showPlan) const CampusPlan(),
             if (path != null)
               PolylineLayer(
@@ -938,16 +941,22 @@ class _PilotPageState extends State<PilotPage> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Semantics(
-                    toggled: showPlan,
-                    child: TextButton.icon(
-                      onPressed: () => setState(() => showPlan = !showPlan),
-                      icon: Icon(
-                        showPlan ? Icons.layers : Icons.layers_outlined,
-                        size: 19,
-                      ),
-                      label: const Text('ArchiMap'),
+                  IconButton(
+                    key: const ValueKey('mapViews'),
+                    tooltip: 'Map view',
+                    icon: Icon(_view.icon),
+                    onPressed: () async {
+                      final next = await chooseView(context, _view);
+                      if (mounted && next != null) setState(() => _view = next);
+                    },
+                  ),
+                  TextButton(
+                    onPressed: () => setState(
+                      () => _view = _view == CampusView.plan
+                          ? CampusView.street
+                          : CampusView.plan,
                     ),
+                    child: Text(_view.title, textScaler: TextScaler.noScaling),
                   ),
                   IconButton(
                     tooltip: 'Show 400 × 400 m area',
@@ -1008,7 +1017,7 @@ class _PilotPageState extends State<PilotPage> {
               label: const Text('Planner'),
             ),
           ),
-        if (tileError)
+        if (tileError && !_contrast)
           const Positioned(
             top: 66,
             left: 12,
@@ -1027,15 +1036,19 @@ class _PilotPageState extends State<PilotPage> {
           child: Material(
             color: Colors.white,
             child: InkWell(
-              onTap: () async {
-                await launchUrl(
-                  Uri.parse('https://www.openstreetmap.org/copyright'),
-                );
-              },
+              onTap: _contrast
+                  ? null
+                  : () async {
+                      await launchUrl(
+                        Uri.parse('https://www.openstreetmap.org/copyright'),
+                      );
+                    },
               child: Padding(
                 padding: const EdgeInsets.all(5),
                 child: Text(
-                  isPilot && showPlan
+                  _contrast
+                      ? "archiMap · FIU plan"
+                      : isPilot && showPlan
                       ? 'archiMap · © OpenStreetMap contributors'
                       : '© OpenStreetMap contributors',
                   textScaler: TextScaler.noScaling,
@@ -1062,11 +1075,7 @@ class _PilotPageState extends State<PilotPage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, update) {
           final items = options
-              .where(
-                (p) => searchable(
-                  '${label(p)} ${localName(label(p))} #${p.id}',
-                ).contains(query),
-              )
+              .where((p) => matchesCampusPlace(label(p), p.id, query))
               .toList();
           return Dialog(
             insetPadding: const EdgeInsets.all(14),
@@ -1120,6 +1129,7 @@ class _PilotPageState extends State<PilotPage> {
                                     horizontal: 6,
                                   ),
                                   title: Text(label(p)),
+                                  leading: Icon(campusPlaceIcon(label(p))),
                                   trailing: Text('#${p.id}'),
                                   selected: p.id == (first ? start : end),
                                   onTap: () => Navigator.pop(ctx, p.id),
@@ -1689,7 +1699,14 @@ class _PilotPageState extends State<PilotPage> {
               ),
             ),
           ],
-          if (isPilot && showPlan)
+          if (isPilot)
+            TextButton.icon(
+              key: const ValueKey('buildingAccess'),
+              icon: const Icon(Icons.accessible),
+              label: const Text('FIU building access · Not verified'),
+              onPressed: () => showFiuAccess(context),
+            ),
+          if (isPilot && (showPlan || _contrast))
             const Padding(
               padding: EdgeInsets.only(top: 18),
               child: Text(
