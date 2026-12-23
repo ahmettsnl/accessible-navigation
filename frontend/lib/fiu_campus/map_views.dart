@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'survey_page.dart';
 import 'weather_panel.dart';
+import 'satellite_layer.dart';
 import '../fiu_archimap/geometry.dart' as g;
 
 export '../fiu_indoor/entrance_access.dart' show showFiuAccess;
@@ -10,6 +11,11 @@ export '../fiu_indoor/entrance_access.dart' show showFiuAccess;
 enum CampusView {
   plan('ArchiMap', Icons.layers, 'Street map with the FIU campus plan'),
   street('Street', Icons.map_outlined, 'Street names and nearby places'),
+  satellite(
+    'Satellite',
+    Icons.satellite_alt_outlined,
+    'Sentinel-2 · 2025 overview · Limited detail',
+  ),
   contrast(
     'Contrast',
     Icons.contrast,
@@ -88,6 +94,7 @@ Future<CampusView?> chooseView(
                 );
               },
             ),
+            const FiuTrafficLink(),
           ],
         ),
       ),
