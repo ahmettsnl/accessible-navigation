@@ -14,6 +14,7 @@ import '../fiu_reports/report_api.dart' show ReportError;
 import 'directions.dart';
 import 'map_views.dart';
 import 'weather_panel.dart';
+import 'satellite_layer.dart';
 import 'plan.dart';
 import '../fiu_archimap/geometry.dart' as g;
 import 'places.dart';
@@ -287,6 +288,33 @@ class _PilotPageState extends State<PilotPage> {
   CampusView _view = CampusView.plan;
   bool get showPlan => _view == CampusView.plan;
   bool get _contrast => isPilot && _view == CampusView.contrast;
+
+  bool get _satellite => isPilot && _view == CampusView.satellite;
+  bool get _idleMap =>
+      start == null && end == null && journey == null && _position == null;
+
+  void _selectMapView(CampusView next) {
+    if (next == _view) return;
+    final wasSatellite = _satellite;
+    setState(() => _view = next);
+    if (!_idleMap || points.isEmpty) return;
+    if (_satellite) {
+      controller.move(satelliteCentre, satelliteOverviewZoom);
+    } else if (wasSatellite && controller.camera.zoom < 17) {
+      controller.fitCamera(fit(points.values));
+    }
+  }
+
+  void _satelliteFailed() {
+    if (!mounted || !_satellite) return;
+    _selectMapView(CampusView.street);
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(
+        content: Text('Satellite unavailable. Switched to Street.'),
+      ),
+    );
+  }
+
   List<PublicObstacle> obstacles = [];
   bool loadingObstacles = false;
   String? obstacleError;
@@ -832,6 +860,16 @@ class _PilotPageState extends State<PilotPage> {
   }
 
   Widget map(bool showZoom) {
+    final campusMarkers = MarkerLayer(
+      markers: [
+        for (final p in [
+          ...points.values.where((p) => p.id != start && p.id != end),
+          if (start != null) points[start]!,
+          if (end != null) points[end]!,
+        ])
+          Marker(point: p.position, width: 44, height: 44, child: marker(p)),
+      ],
+    );
     final path = journey?.points.map((p) => p.position).toList();
     return Stack(
       fit: StackFit.expand,
@@ -844,7 +882,9 @@ class _PilotPageState extends State<PilotPage> {
             maxZoom: 21,
           ),
           children: [
-            if (widget.showTiles && !_contrast)
+            if (widget.showTiles && _satellite)
+              SatelliteTiles(onUnavailable: _satelliteFailed)
+            else if (widget.showTiles && !_contrast)
               TileLayer(
                 urlTemplate: const String.fromEnvironment(
                   'TILE_URL',
@@ -866,6 +906,7 @@ class _PilotPageState extends State<PilotPage> {
                 },
               ),
             if (_contrast) const ContrastPlan(),
+            if (_satellite) const SatelliteOutline(),
             if (isPilot && showPlan) const CampusPlan(),
             if (path != null)
               PolylineLayer(
@@ -887,21 +928,13 @@ class _PilotPageState extends State<PilotPage> {
                     ),
                 ],
               ),
-            MarkerLayer(
-              markers: [
-                for (final p in [
-                  ...points.values.where((p) => p.id != start && p.id != end),
-                  if (start != null) points[start]!,
-                  if (end != null) points[end]!,
-                ])
-                  Marker(
-                    point: p.position,
-                    width: 44,
-                    height: 44,
-                    child: marker(p),
-                  ),
-              ],
-            ),
+            if (_satellite && _idleMap)
+              SatellitePoints(
+                focus: () => _selectMapView(CampusView.plan),
+                points: campusMarkers,
+              )
+            else
+              campusMarkers,
             if (_position case final reading?) _readingLayer(reading),
             if (obstacles.any((o) => o.position != null))
               MarkerLayer(
@@ -952,21 +985,32 @@ class _PilotPageState extends State<PilotPage> {
                         _view,
                         profile: profile,
                       );
-                      if (mounted && next != null) setState(() => _view = next);
+                      if (mounted && next != null) {
+                        _selectMapView(next);
+                      }
                     },
                   ),
                   TextButton(
-                    onPressed: () => setState(
-                      () => _view = _view == CampusView.plan
+                    onPressed: () => _selectMapView(
+                      _view == CampusView.plan
                           ? CampusView.street
                           : CampusView.plan,
                     ),
                     child: Text(_view.title, textScaler: TextScaler.noScaling),
                   ),
                   IconButton(
-                    tooltip: 'Show 400 × 400 m area',
+                    tooltip: _satellite
+                        ? 'Satellite overview'
+                        : 'Show 400 × 400 m area',
                     icon: const Icon(Icons.zoom_out_map),
-                    onPressed: overview,
+                    onPressed: _satellite
+                        ? () {
+                            controller.move(
+                              satelliteCentre,
+                              satelliteOverviewZoom,
+                            );
+                          }
+                        : overview,
                   ),
                 ],
               ),
@@ -1022,7 +1066,7 @@ class _PilotPageState extends State<PilotPage> {
               label: const Text('Planner'),
             ),
           ),
-        if (tileError && !_contrast)
+        if (tileError && !_contrast && !_satellite)
           const Positioned(
             top: 66,
             left: 12,
@@ -1035,34 +1079,45 @@ class _PilotPageState extends State<PilotPage> {
               ),
             ),
           ),
-        Positioned(
-          bottom: 0,
-          right: 0,
-          child: Material(
-            color: Colors.white,
-            child: InkWell(
-              onTap: _contrast
-                  ? null
-                  : () async {
-                      await launchUrl(
-                        Uri.parse('https://www.openstreetmap.org/copyright'),
-                      );
-                    },
-              child: Padding(
-                padding: const EdgeInsets.all(5),
-                child: Text(
-                  _contrast
-                      ? "archiMap · FIU plan"
-                      : isPilot && showPlan
-                      ? 'archiMap · © OpenStreetMap contributors'
-                      : '© OpenStreetMap contributors',
-                  textScaler: TextScaler.noScaling,
-                  style: const TextStyle(fontSize: 11),
+        if (_satellite)
+          const Positioned(
+            bottom: 0,
+            right: 0,
+            left: 0,
+            child: Align(
+              alignment: Alignment.bottomRight,
+              child: SatelliteCredit(),
+            ),
+          )
+        else
+          Positioned(
+            bottom: 0,
+            right: 0,
+            child: Material(
+              color: Colors.white,
+              child: InkWell(
+                onTap: _contrast
+                    ? null
+                    : () async {
+                        await launchUrl(
+                          Uri.parse('https://www.openstreetmap.org/copyright'),
+                        );
+                      },
+                child: Padding(
+                  padding: const EdgeInsets.all(5),
+                  child: Text(
+                    _contrast
+                        ? "archiMap · FIU plan"
+                        : isPilot && showPlan
+                        ? 'archiMap · © OpenStreetMap contributors'
+                        : '© OpenStreetMap contributors',
+                    textScaler: TextScaler.noScaling,
+                    style: const TextStyle(fontSize: 11),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
