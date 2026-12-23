@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'survey_page.dart';
+import 'weather_panel.dart';
 import '../fiu_archimap/geometry.dart' as g;
 
 export '../fiu_indoor/entrance_access.dart' show showFiuAccess;
@@ -20,67 +21,79 @@ enum CampusView {
   const CampusView(this.title, this.icon, this.detail);
 }
 
-Future<CampusView?> chooseView(BuildContext context, CampusView selected) =>
-    showModalBottomSheet<CampusView>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+Future<CampusView?> chooseView(
+  BuildContext context,
+  CampusView selected, {
+  String profile = 'standard',
+}) => showModalBottomSheet<CampusView>(
+  context: context,
+  useSafeArea: true,
+  isScrollControlled: true,
+  builder: (ctx) => SafeArea(
+    child: SingleChildScrollView(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        'Map view',
-                        style: Theme.of(ctx).textTheme.titleLarge,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Close',
-                      onPressed: () => Navigator.pop(ctx),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-                for (final view in CampusView.values)
-                  ListTile(
-                    key: ValueKey('view-${view.name}'),
-                    leading: Icon(view.icon),
-                    title: Text(view.title),
-                    subtitle: Text(view.detail),
-                    selected: selected == view,
-                    trailing: selected == view
-                        ? const Icon(Icons.check_circle)
-                        : null,
-                    onTap: () => Navigator.pop(ctx, view),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    'Map view',
+                    style: Theme.of(ctx).textTheme.titleLarge,
                   ),
-                const Divider(),
-                ListTile(
-                  key: const ValueKey('openSurvey'),
-                  leading: const Icon(Icons.explore_outlined),
-                  title: const Text('Path preview'),
-                  subtitle: const Text('FIU area and Girne · Unverified paths'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    Navigator.of(ctx).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SurveyPage(),
-                      ),
-                    );
-                  },
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close),
                 ),
               ],
             ),
-          ),
+            for (final view in CampusView.values)
+              ListTile(
+                key: ValueKey('view-${view.name}'),
+                leading: Icon(view.icon),
+                title: Text(view.title),
+                subtitle: Text(view.detail),
+                selected: selected == view,
+                trailing: selected == view
+                    ? const Icon(Icons.check_circle)
+                    : null,
+                onTap: () => Navigator.pop(ctx, view),
+              ),
+            const Divider(),
+            ListTile(
+              key: const ValueKey('weatherMenu'),
+              leading: const Icon(Icons.cloud_outlined),
+              title: const Text('Campus weather'),
+              subtitle: const Text('Temperature and precipitation outlook'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.pop(ctx);
+                showCampusWeather(context, profile);
+              },
+            ),
+            ListTile(
+              key: const ValueKey('openSurvey'),
+              leading: const Icon(Icons.explore_outlined),
+              title: const Text('Path preview'),
+              subtitle: const Text('FIU area and Girne · Unverified paths'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(ctx).push<void>(
+                  MaterialPageRoute<void>(builder: (_) => const SurveyPage()),
+                );
+              },
+            ),
+          ],
         ),
       ),
-    );
+    ),
+  ),
+);
 
 class ContrastPlan extends StatelessWidget {
   const ContrastPlan({super.key});
