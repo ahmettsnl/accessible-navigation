@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'survey_page.dart';
 import '../fiu_archimap/geometry.dart' as g;
 
 enum CampusView {
@@ -57,6 +58,21 @@ Future<CampusView?> chooseView(BuildContext context, CampusView selected) =>
                         : null,
                     onTap: () => Navigator.pop(ctx, view),
                   ),
+                const Divider(),
+                ListTile(
+                  key: const ValueKey('openSurvey'),
+                  leading: const Icon(Icons.explore_outlined),
+                  title: const Text('Path preview'),
+                  subtitle: const Text('FIU area and Girne · Unverified paths'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.of(ctx).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SurveyPage(),
+                      ),
+                    );
+                  },
+                ),
               ],
             ),
           ),
