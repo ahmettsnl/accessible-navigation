@@ -1654,6 +1654,13 @@ class _PilotPageState extends State<PilotPage> {
             ),
           ),
           const SizedBox(height: 14),
+          if (isPilot)
+            TextButton.icon(
+              key: const ValueKey('buildingAccess'),
+              icon: const Icon(Icons.accessible),
+              label: const Text('FIU building access · Not verified'),
+              onPressed: () => showFiuAccess(context, profile: profile),
+            ),
           if (!pinned) routeAction(),
           if (widget.showReports) ...[
             const SizedBox(height: 16),
@@ -1699,13 +1706,6 @@ class _PilotPageState extends State<PilotPage> {
               ),
             ),
           ],
-          if (isPilot)
-            TextButton.icon(
-              key: const ValueKey('buildingAccess'),
-              icon: const Icon(Icons.accessible),
-              label: const Text('FIU building access · Not verified'),
-              onPressed: () => showFiuAccess(context),
-            ),
           if (isPilot && (showPlan || _contrast))
             const Padding(
               padding: EdgeInsets.only(top: 18),
