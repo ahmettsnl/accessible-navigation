@@ -13,6 +13,7 @@ import '../fiu_reports/public_api.dart';
 import '../fiu_reports/report_api.dart' show ReportError;
 import 'directions.dart';
 import 'map_views.dart';
+import 'weather_panel.dart';
 import 'plan.dart';
 import '../fiu_archimap/geometry.dart' as g;
 import 'places.dart';
@@ -946,7 +947,11 @@ class _PilotPageState extends State<PilotPage> {
                     tooltip: 'Map view',
                     icon: Icon(_view.icon),
                     onPressed: () async {
-                      final next = await chooseView(context, _view);
+                      final next = await chooseView(
+                        context,
+                        _view,
+                        profile: profile,
+                      );
                       if (mounted && next != null) setState(() => _view = next);
                     },
                   ),
@@ -1819,6 +1824,8 @@ class _PilotPageState extends State<PilotPage> {
         ),
       ),
       actions: [
+        if (points.isNotEmpty && isPilot)
+          WeatherButton(key: const ValueKey('campusWeather'), profile: profile),
         if (points.isNotEmpty)
           IconButton(
             key: const ValueKey('expandCampusMap'),
