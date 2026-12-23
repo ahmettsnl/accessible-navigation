@@ -3,6 +3,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'mobility_check.dart';
 import 'survey_data.dart' as data;
 
 /// Display local snapshots only. No survey point can become a route endpoint.
@@ -297,6 +298,19 @@ class _SurveyPageState extends State<SurveyPage> {
             }
           }),
         ),
+        OutlinedButton.icon(
+          key: const ValueKey('survey-compare'),
+          icon: const Icon(Icons.compare_arrows),
+          label: const Text('Compare profiles'),
+          onPressed: () {
+            Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => MobilityCheck(girne: girne),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 8),
         if (girne) ...[
           if (alternative)
             const Text(
