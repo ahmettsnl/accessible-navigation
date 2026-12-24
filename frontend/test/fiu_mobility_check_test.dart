@@ -18,6 +18,13 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(open);
       await t.pumpAndSettle();
+      expect(find.text('Synthetic example'), findsNothing);
+      expect(find.textContaining('150 m · Wide'), findsNothing);
+      final demo = find.text('How routing works');
+      await t.ensureVisible(demo);
+      await t.pumpAndSettle();
+      await t.tap(demo);
+      await t.pumpAndSettle();
       expect(find.text('Synthetic example'), findsOneWidget);
       expect(find.textContaining('150 m · Wide'), findsOneWidget);
       expect(find.textContaining('Missing wheelchair access'), findsOneWidget);
@@ -31,7 +38,10 @@ void main() {
         'Standard': '50 m',
       };
       for (final entry in choices.entries) {
-        await t.tap(find.widgetWithText(ChoiceChip, entry.key));
+        final chip = find.widgetWithText(ChoiceChip, entry.key);
+        await t.ensureVisible(chip);
+        await t.pumpAndSettle();
+        await t.tap(chip);
         await t.pumpAndSettle();
         expect(
           find.textContaining('${entry.key} · ${entry.value} ·'),
