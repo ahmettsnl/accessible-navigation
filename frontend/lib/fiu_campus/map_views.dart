@@ -63,7 +63,13 @@ Future<CampusView?> chooseView(
                 key: ValueKey('view-${view.name}'),
                 leading: Icon(view.icon),
                 title: Text(view.title),
-                subtitle: Text(view.detail),
+                subtitle: Text(
+                  view == CampusView.satellite
+                      ? (fiuHasImageryKey
+                            ? 'MapTiler imagery · Detail varies by area'
+                            : '2025 satellite overview · Zoom in for the campus plan')
+                      : view.detail,
+                ),
                 selected: selected == view,
                 trailing: selected == view
                     ? const Icon(Icons.check_circle)
