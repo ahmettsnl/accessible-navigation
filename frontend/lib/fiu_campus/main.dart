@@ -383,7 +383,10 @@ class _PilotPageState extends State<PilotPage> {
     setState(() => _view = next);
     if (!_idleMap || points.isEmpty) return;
     if (_satellite) {
-      controller.move(satelliteCentre, satelliteOverviewZoom);
+      controller.move(
+        satelliteCentre,
+        widget.showTiles && fiuHasImageryKey ? 18.0 : satelliteOverviewZoom,
+      );
     } else if (wasSatellite && controller.camera.zoom < 17) {
       controller.fitCamera(fit(points.values));
     }
@@ -1069,6 +1072,7 @@ class _PilotPageState extends State<PilotPage> {
                     ),
                 ],
               ),
+            if (_satellite) const FiuImageryCredits(),
           ],
         ),
         if (isPilot)
@@ -1186,17 +1190,7 @@ class _PilotPageState extends State<PilotPage> {
               ),
             ),
           ),
-        if (_satellite)
-          const Positioned(
-            bottom: 0,
-            right: 0,
-            left: 0,
-            child: Align(
-              alignment: Alignment.bottomRight,
-              child: SatelliteCredit(),
-            ),
-          )
-        else
+        if (!_satellite)
           Positioned(
             bottom: 0,
             right: 0,
