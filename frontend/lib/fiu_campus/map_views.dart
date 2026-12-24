@@ -96,7 +96,9 @@ Future<CampusView?> chooseView(
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
                 Navigator.of(ctx).push<void>(
-                  MaterialPageRoute<void>(builder: (_) => const SurveyPage()),
+                  MaterialPageRoute<void>(
+                    builder: (_) => SurveyPage(profile: profile),
+                  ),
                 );
               },
             ),
