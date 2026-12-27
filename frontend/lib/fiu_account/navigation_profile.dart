@@ -1,0 +1,476 @@
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../fiu_pilot/api.dart' show profiles;
+import 'auth_api.dart';
+
+const _teal = Color(0xff006d5f);
+const _ink = Color(0xff102e38);
+const _fields = <String, (String, int)>{
+  'phone': ('Phone number', 28),
+  'address': ('Address', 200),
+  'disability_type': ('Disability type', 80),
+  'emergency_name': ('Emergency contact name', 100),
+  'emergency_phone': ('Emergency contact phone', 28),
+};
+
+String? navigationFieldError(String key, String? input) {
+  final value = input?.trim() ?? '';
+  final field = _fields[key]!;
+  if (value.length < 2 || value.length > field.$2) {
+    return 'Enter 2 to ${field.$2} characters.';
+  }
+  if (key.endsWith('phone') &&
+      !RegExp(
+        r'^[+]?[0-9]{7,15}$',
+      ).hasMatch(value.replaceAll(RegExp(r'[ ()-]'), ''))) {
+    return 'Use 7 to 15 digits, with an optional +.';
+  }
+  return null;
+}
+
+class NavigationStore {
+  const NavigationStore(this.api, this.session);
+  final AuthApi api;
+  final Session session;
+
+  Future<Map<String, dynamic>?> request([Map<String, dynamic>? changes]) async {
+    if (session.token.trim().isEmpty) {
+      throw const AuthFailure('Sign in again.', expired: true);
+    }
+    final url = Uri.parse(
+      "${api.base.replaceFirst(RegExp(r'/+$'), '')}/auth/me/navigation",
+    );
+    final headers = {
+      'Authorization': 'Bearer ${session.token}',
+      if (changes != null) 'Content-Type': 'application/json; charset=utf-8',
+    };
+    try {
+      final response =
+          await (changes == null
+                  ? api.client.get(url, headers: headers)
+                  : api.client.patch(
+                      url,
+                      headers: headers,
+                      body: utf8.encode(jsonEncode(changes)),
+                    ))
+              .timeout(const Duration(seconds: 25));
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw const AuthFailure('Sign in again.', expired: true);
+      }
+      if (response.statusCode == 404 || response.statusCode == 405) {
+        throw const AuthFailure(
+          'Navigation profiles are unavailable on this server. You can still plan a general route.',
+        );
+      }
+      if (response.statusCode == 422) {
+        throw const AuthFailure(
+          'Check the details and choose an active campus point.',
+        );
+      }
+      if (response.statusCode != 200) {
+        throw const AuthFailure(
+          'Could not confirm profile details. Please try again.',
+        );
+      }
+      final body = jsonDecode(utf8.decode(response.bodyBytes));
+      if (body is! Map || !body.containsKey('profile')) {
+        throw const FormatException();
+      }
+      final item = body['profile'];
+      if (item == null && (changes == null || changes['clear'] == true)) {
+        return null;
+      }
+      if (item is! Map<String, dynamic> ||
+          _fields.keys.any((k) => item[k] is! String) ||
+          (item['favorite_node_id'] != null &&
+              (item['favorite_node_id'] is! int ||
+                  item['favorite_area_id'] is! int))) {
+        throw const FormatException();
+      }
+      if (changes != null && changes.keys.any((k) => item[k] != changes[k])) {
+        throw const AuthFailure(
+          'Could not confirm the change. Reopen this page to check.',
+        );
+      }
+      return item;
+    } on AuthFailure {
+      rethrow;
+    } on FormatException {
+      throw const AuthFailure(
+        'Unexpected profile response. Reopen this page to check.',
+      );
+    } catch (_) {
+      throw const AuthFailure(
+        'Connection interrupted. Reopen this page to check your details.',
+      );
+    }
+  }
+}
+
+class NavigationProfilePage extends StatefulWidget {
+  const NavigationProfilePage({
+    super.key,
+    required this.store,
+    required this.area,
+    required this.places,
+    required this.forRoute,
+    required this.onExpired,
+  });
+  final NavigationStore store;
+  final int area;
+  final Future<Map<int, String>> Function() places;
+  final bool forRoute;
+  final VoidCallback onExpired;
+  @override
+  State<NavigationProfilePage> createState() => _NavigationProfilePageState();
+}
+
+class _NavigationProfilePageState extends State<NavigationProfilePage> {
+  final _form = GlobalKey<FormState>();
+  final _inputs = {for (final k in _fields.keys) k: TextEditingController()};
+  Map<int, String> _names = {};
+  bool _busy = true, _loaded = false, _saved = false, _dirty = false;
+  int? _favorite, _area;
+  String? _error;
+  String? _profileNotice;
+  bool get _available =>
+      _favorite == null ||
+      (_area == widget.area && _names.containsKey(_favorite));
+
+  @override
+  void initState() {
+    super.initState();
+    _run();
+  }
+
+  @override
+  void dispose() {
+    for (final field in _inputs.values) {
+      field.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _run([Map<String, dynamic>? changes]) async {
+    if (changes != null || !_busy) {
+      setState(() {
+        _busy = true;
+        _error = null;
+      });
+    }
+    try {
+      final value = await widget.store.request(changes);
+      if (!mounted) {
+        return;
+      }
+      if (changes == null) {
+        try {
+          _names = await widget.places();
+        } catch (_) {
+          _names = {};
+        }
+      }
+      if (!mounted) {
+        return;
+      }
+      if (changes?['clear'] == true) {
+        _form.currentState?.reset();
+      }
+      for (final k in _inputs.keys) {
+        _inputs[k]!.text = value?[k] as String? ?? '';
+      }
+      setState(() {
+        _favorite = value?['favorite_node_id'] as int?;
+        _area = _favorite == null ? null : value?['favorite_area_id'] as int?;
+        _saved = value != null;
+        _loaded = true;
+        _dirty = false;
+        _profileNotice = changes == null
+            ? null
+            : value == null
+            ? 'Navigation details removed.'
+            : 'Navigation profile saved.';
+      });
+    } on AuthFailure catch (e) {
+      if (!mounted) {
+        return;
+      }
+      if (e.expired) {
+        Navigator.of(context).pop();
+        widget.onExpired();
+        return;
+      }
+      setState(() => _error = e.message);
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _clear() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove navigation details?'),
+        content: const Text(
+          'This removes your saved place, address, phone, disability type and emergency contact. Your account stays active.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirm == true) {
+      await _run({'clear': true});
+    }
+  }
+
+  void _save() {
+    FocusScope.of(context).unfocus();
+    if (_form.currentState!.validate()) {
+      _run({
+        for (final k in _inputs.keys) k: _inputs[k]!.text.trim(),
+        'favorite_node_id': _favorite,
+        'favorite_area_id': _area,
+      });
+    }
+  }
+
+  void _markChanged() {
+    if (!_dirty || _error != null) {
+      setState(() {
+        _dirty = true;
+        _error = null;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = widget.store.session;
+    final canUse =
+        _saved && !_dirty && _available && profiles.containsKey(user.profile);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Navigation profile'),
+        backgroundColor: _ink,
+        foregroundColor: Colors.white,
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(18),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Form(
+                key: _form,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      user.name,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Mobility profile: ${profiles[user.profile] ?? "Choose one in Edit profile"}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: _teal,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Change your name or mobility profile in Account → Edit profile. General routes are available without an account.',
+                    ),
+                    const SizedBox(height: 16),
+                    if (_busy)
+                      const LinearProgressIndicator(
+                        semanticsLabel: 'Updating navigation profile',
+                      ),
+                    if (_loaded) ...[
+                      const Text(
+                        'These details are saved to your account. Only your mobility settings and selected points are used for routing. No call or message is sent.',
+                      ),
+                      for (final k in _fields.keys) ...[
+                        const SizedBox(height: 14),
+                        if (k == 'emergency_name') ...[
+                          Text(
+                            'Emergency contact',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const Text(
+                            'Ask the person before saving their details.',
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        TextFormField(
+                          key: ValueKey('nav-$k'),
+                          controller: _inputs[k],
+                          enabled: !_busy,
+                          maxLength: _fields[k]!.$2,
+                          keyboardType: k.endsWith('phone')
+                              ? TextInputType.phone
+                              : TextInputType.text,
+                          textInputAction: k == 'emergency_phone'
+                              ? TextInputAction.done
+                              : TextInputAction.next,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          decoration: InputDecoration(
+                            labelText: _fields[k]!.$1,
+                            counterText: '',
+                            border: const OutlineInputBorder(),
+                            errorMaxLines: 3,
+                          ),
+                          onChanged: (_) => _markChanged(),
+                          validator: (v) => navigationFieldError(k, v),
+                        ),
+                        if (k == 'disability_type')
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () {
+                                      _inputs[k]!.text = 'Prefer not to say';
+                                      _markChanged();
+                                    },
+                              child: const Text('Prefer not to say'),
+                            ),
+                          ),
+                      ],
+                      const SizedBox(height: 18),
+                      Text(
+                        'Favourite destination',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 6),
+                      if (!_available)
+                        const Text(
+                          'Saved point unavailable. Remove it or choose another point.',
+                        ),
+                      if (_names.isEmpty)
+                        const Text(
+                          'Campus points unavailable. Reopen this page to try again.',
+                        ),
+                      DropdownButtonFormField<int>(
+                        key: ValueKey('nav-place-$_favorite-$_area'),
+                        isExpanded: true,
+                        initialValue: _available ? (_favorite ?? 0) : null,
+                        decoration: const InputDecoration(
+                          labelText: 'Campus point (optional)',
+                        ),
+                        items: [
+                          const DropdownMenuItem(
+                            value: 0,
+                            child: Text('No favourite'),
+                          ),
+                          for (final p in _names.entries)
+                            DropdownMenuItem(
+                              value: p.key,
+                              child: Text(
+                                p.value,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: _busy
+                            ? null
+                            : (id) {
+                                setState(() {
+                                  _favorite = id == 0 ? null : id;
+                                  _area = _favorite == null
+                                      ? null
+                                      : widget.area;
+                                  _dirty = true;
+                                  _error = null;
+                                });
+                              },
+                      ),
+                    ],
+                    if (_profileNotice != null &&
+                        !_dirty &&
+                        !_busy &&
+                        _error == null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            _profileNotice!,
+                            style: const TextStyle(
+                              color: _teal,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            _error!,
+                            style: const TextStyle(color: Color(0xff922020)),
+                          ),
+                        ),
+                      ),
+                    if (!_loaded && !_busy)
+                      OutlinedButton(
+                        onPressed: () => _run(),
+                        child: const Text('Try again'),
+                      ),
+                    if (_loaded) ...[
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        key: const ValueKey('save-navigation'),
+                        onPressed: _busy || !_available || (_saved && !_dirty)
+                            ? null
+                            : _save,
+                        child: Text(
+                          _saved && !_dirty
+                              ? 'Saved to account'
+                              : 'Save navigation profile',
+                        ),
+                      ),
+                      if (widget.forRoute)
+                        OutlinedButton(
+                          key: const ValueKey('use-navigation'),
+                          onPressed: !_busy && canUse
+                              ? () => Navigator.pop(context, _favorite ?? 0)
+                              : null,
+                          child: Text(
+                            _favorite == null
+                                ? 'Use my mobility profile'
+                                : 'Use profile and destination',
+                          ),
+                        ),
+                      if (_saved)
+                        TextButton(
+                          onPressed: _busy ? null : _clear,
+                          child: const Text('Remove navigation details'),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

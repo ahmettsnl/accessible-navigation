@@ -4,6 +4,7 @@ import '../fiu_campus/places.dart' show searchable, localName;
 import '../fiu_pilot/api.dart' show profiles;
 import 'directions.dart';
 import 'data.dart';
+import 'entrance_access.dart';
 import 'route.dart';
 import 'viewer.dart';
 
@@ -468,6 +469,17 @@ class _IndoorPageState extends State<IndoorPage> {
         : '2/2   $liftLabel → ${b!.name}';
   }
 
+  Widget _entranceButton() => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: OutlinedButton.icon(
+      key: const ValueKey('indoorBuildingAccess'),
+      icon: const Icon(Icons.accessible),
+      label: const Text('FIU building access · Not verified'),
+      onPressed: () =>
+          showFiuAccess(context, profile: _profile, from: a, to: b),
+    ),
+  );
+
   Widget panel() => SingleChildScrollView(
     controller: _scroll,
     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -501,6 +513,7 @@ class _IndoorPageState extends State<IndoorPage> {
         field(true),
         const SizedBox(height: 8),
         field(false),
+        if (isFiuHall(a) || isFiuHall(b)) _entranceButton(),
         const SizedBox(height: 14),
         Semantics(
           liveRegion: true,
@@ -550,6 +563,7 @@ class _IndoorPageState extends State<IndoorPage> {
           ),
         ],
         _mobility(),
+        if (!isFiuHall(a) && !isFiuHall(b)) _entranceButton(),
         const SizedBox(height: 14),
         Text(
           '${places.where((p) => p.floor == floor).length} marked places · ${floor.label}',

@@ -13,6 +13,8 @@ import '../fiu_reports/public_api.dart';
 import '../fiu_reports/report_api.dart' show ReportError;
 import 'directions.dart';
 import 'map_views.dart';
+import 'weather_panel.dart';
+import 'satellite_layer.dart';
 import 'plan.dart';
 import '../fiu_archimap/geometry.dart' as g;
 import 'places.dart';
@@ -51,6 +53,7 @@ class PilotPage extends StatefulWidget {
     this.sharedMobility,
     this.onMobilityChanged,
     this.accountProfile,
+    this.onNavigationProfile,
     this.onReport,
     this.showTiles = true,
     this.showReports = false,
@@ -61,6 +64,7 @@ class PilotPage extends StatefulWidget {
   final String? sharedMobility;
   final ValueChanged<String>? onMobilityChanged;
   final String? accountProfile;
+  final Future<int?> Function(Map<int, String>)? onNavigationProfile;
   final ValueChanged<int?>? onReport;
   final bool showTiles, showReports;
   final int reportRevision;
@@ -101,7 +105,16 @@ class _PilotPageState extends State<PilotPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 12),
+        ExcludeSemantics(
+          child: LinearProgressIndicator(
+            key: const ValueKey('campusPreviewProgress'),
+            value: (_legIndex + 1) / _legs.length,
+            minHeight: 4,
+            backgroundColor: const Color(0xFF436671),
+            color: const Color(0xFF91E8CE),
+          ),
+        ),
+        const SizedBox(height: 10),
         Text(
           'Directions · ${_legIndex + 1} of ${_legs.length}',
           style: const TextStyle(color: Color(0xffb6efdf)),
@@ -141,6 +154,7 @@ class _PilotPageState extends State<PilotPage> {
                 OutlinedButton(
                   key: const ValueKey('campusPrevious'),
                   style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(104, 48),
                     foregroundColor: Colors.white,
                     disabledForegroundColor: Colors.white54,
                     side: const BorderSide(color: Colors.white54),
@@ -154,6 +168,7 @@ class _PilotPageState extends State<PilotPage> {
                 FilledButton(
                   key: const ValueKey('campusNext'),
                   style: FilledButton.styleFrom(
+                    minimumSize: const Size(104, 48),
                     backgroundColor: const Color(0xffa1efdb),
                     foregroundColor: const Color(0xff072e33),
                   ),
@@ -171,6 +186,8 @@ class _PilotPageState extends State<PilotPage> {
   List<RouteOption> choices = const [];
   int routeRevision = 0;
   bool locating = false;
+  // This is a choice, not a stored coordinate. Routing takes a fresh reading.
+  bool _gpsOrigin = false;
   String? gpsNote;
   CampusFix? _position;
   String? _positionInfo;
@@ -202,6 +219,10 @@ class _PilotPageState extends State<PilotPage> {
       _forgetPosition();
       _position = fix;
       _positionInfo = message;
+      if (fix.accuracy > gpsLimitMetres ||
+          _closestCampusPoint(fix).metres > gpsLimitMetres) {
+        _gpsOrigin = false;
+      }
     });
     _positionExpiry = Timer(remaining, () {
       if (mounted && identical(_position, fix)) {
@@ -249,29 +270,96 @@ class _PilotPageState extends State<PilotPage> {
     );
   }
 
-  Widget _readingCard() => Container(
-    margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-    decoration: BoxDecoration(
-      color: const Color(0xFFEAF2FF),
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          liveRegion: true,
-          child: Text(_positionInfo!, style: const TextStyle(color: navy)),
-        ),
-        TextButton.icon(
-          key: const ValueKey('backToCampus'),
-          onPressed: _backToCampus,
-          icon: const Icon(Icons.fit_screen),
-          label: const Text('Back to campus'),
-        ),
-      ],
-    ),
-  );
+  // Distances are local estimates. A nearby point never implies a walkable link.
+  ({StopPoint point, double metres}) _closestCampusPoint(CampusFix fix) {
+    var nearest = points.values.first;
+    var distance = double.infinity;
+    for (final p in points.values) {
+      final gap = fix.metresTo(p.position.latitude, p.position.longitude);
+      if (gap < distance) {
+        nearest = p;
+        distance = gap;
+      }
+    }
+    return (point: nearest, metres: distance);
+  }
+
+  String _outsideMessage(CampusFix fix, String accuracy) {
+    final closest = _closestCampusPoint(fix);
+    final gap = closest.metres;
+    final distance = gap >= 1000
+        ? '${(gap / 1000).toStringAsFixed(1)} km'
+        : '${gap.ceil()} m';
+    return 'No campus point within $gpsLimitMetres m. $accuracy\n'
+        'Nearest mapped point: ${label(closest.point)} '
+        '(about $distance in a straight line). '
+        'The walk to this point is not included.';
+  }
+
+  Widget _readingCard() {
+    final fix = _position!;
+    final coarse = fix.accuracy > gpsLimitMetres;
+    final far = !coarse && _closestCampusPoint(fix).metres > gpsLimitMetres;
+    final blocked = far || coarse;
+    final title = coarse
+        ? 'GPS accuracy is too low'
+        : far
+        ? 'Outside the route network'
+        : _gpsOrigin
+        ? 'Location found'
+        : 'Location preview';
+    final accent = blocked ? const Color(0xFF87400E) : teal;
+    return Container(
+      key: const ValueKey('gpsStatusCard'),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+      decoration: BoxDecoration(
+        color: blocked ? const Color(0xFFFFF3DF) : const Color(0xFFE7F6F1),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      blocked ? Icons.info_outline : Icons.my_location,
+                      size: 20,
+                      color: accent,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          color: accent,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Text(_positionInfo!, style: const TextStyle(color: navy)),
+              ],
+            ),
+          ),
+          TextButton.icon(
+            key: const ValueKey('backToCampus'),
+            onPressed: _backToCampus,
+            icon: const Icon(Icons.fit_screen),
+            label: const Text('Back to campus'),
+          ),
+        ],
+      ),
+    );
+  }
 
   void _clearRoutes() {
     routeRevision++;
@@ -286,6 +374,36 @@ class _PilotPageState extends State<PilotPage> {
   CampusView _view = CampusView.plan;
   bool get showPlan => _view == CampusView.plan;
   bool get _contrast => isPilot && _view == CampusView.contrast;
+
+  bool get _satellite => isPilot && _view == CampusView.satellite;
+  bool get _idleMap =>
+      start == null && end == null && journey == null && _position == null;
+
+  void _selectMapView(CampusView next) {
+    if (next == _view) return;
+    final wasSatellite = _satellite;
+    setState(() => _view = next);
+    if (!_idleMap || points.isEmpty) return;
+    if (_satellite) {
+      controller.move(
+        satelliteCentre,
+        widget.showTiles && fiuHasImageryKey ? 18.0 : satelliteOverviewZoom,
+      );
+    } else if (wasSatellite && controller.camera.zoom < 17) {
+      controller.fitCamera(fit(points.values));
+    }
+  }
+
+  void _satelliteFailed() {
+    if (!mounted || !_satellite) return;
+    _selectMapView(CampusView.street);
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(
+        content: Text('Satellite unavailable. Switched to Street.'),
+      ),
+    );
+  }
+
   List<PublicObstacle> obstacles = [];
   bool loadingObstacles = false;
   String? obstacleError;
@@ -348,6 +466,7 @@ class _PilotPageState extends State<PilotPage> {
     if (widget.accountProfile == oldWidget.accountProfile) {
       return;
     }
+    _gpsOrigin = false;
     _forgetPosition();
     if (gpsNote != null) {
       start = null;
@@ -359,6 +478,7 @@ class _PilotPageState extends State<PilotPage> {
     }
     if (widget.accountProfile == null) {
       profile = 'standard';
+      start = end = null;
     } else if (profiles.containsKey(widget.accountProfile)) {
       profile = widget.accountProfile!;
     }
@@ -390,6 +510,7 @@ class _PilotPageState extends State<PilotPage> {
       _clearRoutes();
       gpsNote = null;
       _forgetPosition();
+      _gpsOrigin = false;
       start = end = null;
       points = {};
       obstacles = [];
@@ -489,7 +610,7 @@ class _PilotPageState extends State<PilotPage> {
     );
   }
 
-  Future<void> locateAndRoute() async {
+  Future<void> locateAndRoute({bool originOnly = false}) async {
     final destination = end;
     if (busy || points.isEmpty) {
       return;
@@ -501,7 +622,7 @@ class _PilotPageState extends State<PilotPage> {
       busy = true;
       locating = true;
       error = null;
-      if (destination != null) {
+      if (destination != null || originOnly) {
         _clearRoutes();
         if (gpsNote != null) {
           start = null;
@@ -532,7 +653,7 @@ class _PilotPageState extends State<PilotPage> {
           'Location is outside the map. Select a starting point.',
         );
       }
-      final accuracy = 'Estimated accuracy: ±${fix.accuracy.ceil()} m.';
+      final accuracy = 'GPS accuracy ±${fix.accuracy.ceil()} m.';
       final nearby = points.values.any(
         (p) =>
             fix.metresTo(p.position.latitude, p.position.longitude) <=
@@ -546,17 +667,26 @@ class _PilotPageState extends State<PilotPage> {
         return;
       }
       if (!nearby) {
-        _showReading(
-          fix,
-          '$accuracy No campus point within $gpsLimitMetres m. Select a starting point manually.',
-        );
+        _showReading(fix, _outsideMessage(fix, accuracy));
         return;
       }
-      if (destination == null) {
+      if (originOnly || destination == null) {
+        final select = originOnly || start == null;
         _showReading(
           fix,
-          '$accuracy Blue dot: one location reading. Select a destination, then tap “Route from my location”.',
+          select
+              ? destination == null
+                    ? '$accuracy Choose a destination to continue.'
+                    : '$accuracy Ready to calculate from your location.'
+              : '$accuracy One reading only. Your starting point is unchanged.',
         );
+        if (select) {
+          setState(() {
+            start = null;
+            gpsNote = null;
+            _gpsOrigin = true;
+          });
+        }
         return;
       }
       final result = await api.routeFromFix(
@@ -570,6 +700,7 @@ class _PilotPageState extends State<PilotPage> {
         return;
       }
       setState(() {
+        _gpsOrigin = false;
         start = result.journey.points.first.id;
         journey = result.journey;
         gpsNote =
@@ -607,10 +738,72 @@ class _PilotPageState extends State<PilotPage> {
       error = null;
       final previousStart = start;
       action();
+      if (start != null) {
+        _gpsOrigin = false;
+      }
       if (start != previousStart) {
         gpsNote = null;
       }
     });
+  }
+
+  Future<void> _applyNavigationProfile() async {
+    final open = widget.onNavigationProfile;
+    if (busy || open == null) {
+      return;
+    }
+    final revision = sessionRevision;
+    final id = await open({for (final p in points.values) p.id: label(p)});
+    if (!mounted ||
+        busy ||
+        revision != sessionRevision ||
+        id == null ||
+        !profiles.containsKey(widget.accountProfile)) {
+      return;
+    }
+    final saved = widget.accountProfile!;
+    if (id != 0 && !points.containsKey(id)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This destination is no longer available.'),
+        ),
+      );
+      return;
+    }
+    change(() {
+      profile = saved;
+      if (gpsNote != null) {
+        start = null;
+        gpsNote = null;
+        _gpsOrigin = true;
+      }
+      if (id != 0) {
+        if (start == id) {
+          start = null;
+        }
+        end = id;
+      }
+    });
+    widget.onMobilityChanged?.call(saved);
+    if (panelScroll.hasClients) {
+      panelScroll.jumpTo(0);
+    }
+    if (id != 0 && controllerReady) {
+      if (start == null) {
+        controller.move(points[id]!.position, 19);
+      } else {
+        controller.fitCamera(fit([points[start]!, points[id]!]));
+      }
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          id == 0
+              ? 'Mobility profile applied.'
+              : 'Destination: ${label(points[id]!)}',
+        ),
+      ),
+    );
   }
 
   Future<void> editPreferences() async {
@@ -768,7 +961,7 @@ class _PilotPageState extends State<PilotPage> {
   CameraFit fit(Iterable<StopPoint> stops) => CameraFit.coordinates(
     coordinates: stops.map((p) => p.position).toList(),
     padding: const EdgeInsets.fromLTRB(42, 72, 42, 44),
-    maxZoom: 20,
+    maxZoom: journey == null ? 20 : 21,
   );
 
   Widget marker(StopPoint point) {
@@ -790,7 +983,9 @@ class _PilotPageState extends State<PilotPage> {
           onTap: busy
               ? null
               : () => change(() {
-                  if (start == null && end != null) {
+                  if (_gpsOrigin) {
+                    end = point.id;
+                  } else if (start == null && end != null) {
                     if (end != point.id) {
                       start = point.id;
                     }
@@ -831,6 +1026,22 @@ class _PilotPageState extends State<PilotPage> {
   }
 
   Widget map(bool showZoom) {
+    final campusMarkers = MarkerLayer(
+      markers: [
+        for (final p in [
+          if (journey == null)
+            ...points.values.where((p) => p.id != start && p.id != end),
+          if (start != null) points[start]!,
+          if (end != null) points[end]!,
+        ])
+          Marker(
+            point: p.position,
+            width: 44,
+            height: 44,
+            child: IgnorePointer(ignoring: journey != null, child: marker(p)),
+          ),
+      ],
+    );
     final path = journey?.points.map((p) => p.position).toList();
     return Stack(
       fit: StackFit.expand,
@@ -843,7 +1054,9 @@ class _PilotPageState extends State<PilotPage> {
             maxZoom: 21,
           ),
           children: [
-            if (widget.showTiles && !_contrast)
+            if (widget.showTiles && _satellite)
+              SatelliteTiles(onUnavailable: _satelliteFailed)
+            else if (widget.showTiles && !_contrast)
               TileLayer(
                 urlTemplate: const String.fromEnvironment(
                   'TILE_URL',
@@ -865,6 +1078,7 @@ class _PilotPageState extends State<PilotPage> {
                 },
               ),
             if (_contrast) const ContrastPlan(),
+            if (_satellite) const SatelliteOutline(),
             if (isPilot && showPlan) const CampusPlan(),
             if (path != null)
               PolylineLayer(
@@ -886,21 +1100,13 @@ class _PilotPageState extends State<PilotPage> {
                     ),
                 ],
               ),
-            MarkerLayer(
-              markers: [
-                for (final p in [
-                  ...points.values.where((p) => p.id != start && p.id != end),
-                  if (start != null) points[start]!,
-                  if (end != null) points[end]!,
-                ])
-                  Marker(
-                    point: p.position,
-                    width: 44,
-                    height: 44,
-                    child: marker(p),
-                  ),
-              ],
-            ),
+            if (_satellite && _idleMap)
+              SatellitePoints(
+                focus: () => _selectMapView(CampusView.plan),
+                points: campusMarkers,
+              )
+            else
+              campusMarkers,
             if (_position case final reading?) _readingLayer(reading),
             if (obstacles.any((o) => o.position != null))
               MarkerLayer(
@@ -928,6 +1134,7 @@ class _PilotPageState extends State<PilotPage> {
                     ),
                 ],
               ),
+            if (_satellite) const FiuImageryCredits(),
           ],
         ),
         if (isPilot)
@@ -946,22 +1153,37 @@ class _PilotPageState extends State<PilotPage> {
                     tooltip: 'Map view',
                     icon: Icon(_view.icon),
                     onPressed: () async {
-                      final next = await chooseView(context, _view);
-                      if (mounted && next != null) setState(() => _view = next);
+                      final next = await chooseView(
+                        context,
+                        _view,
+                        profile: profile,
+                      );
+                      if (mounted && next != null) {
+                        _selectMapView(next);
+                      }
                     },
                   ),
                   TextButton(
-                    onPressed: () => setState(
-                      () => _view = _view == CampusView.plan
+                    onPressed: () => _selectMapView(
+                      _view == CampusView.plan
                           ? CampusView.street
                           : CampusView.plan,
                     ),
                     child: Text(_view.title, textScaler: TextScaler.noScaling),
                   ),
                   IconButton(
-                    tooltip: 'Show 400 × 400 m area',
+                    tooltip: _satellite
+                        ? 'Satellite overview'
+                        : 'Show 400 × 400 m area',
                     icon: const Icon(Icons.zoom_out_map),
-                    onPressed: overview,
+                    onPressed: _satellite
+                        ? () {
+                            controller.move(
+                              satelliteCentre,
+                              satelliteOverviewZoom,
+                            );
+                          }
+                        : overview,
                   ),
                 ],
               ),
@@ -1017,7 +1239,7 @@ class _PilotPageState extends State<PilotPage> {
               label: const Text('Planner'),
             ),
           ),
-        if (tileError && !_contrast)
+        if (tileError && !_contrast && !_satellite)
           const Positioned(
             top: 66,
             left: 12,
@@ -1030,34 +1252,35 @@ class _PilotPageState extends State<PilotPage> {
               ),
             ),
           ),
-        Positioned(
-          bottom: 0,
-          right: 0,
-          child: Material(
-            color: Colors.white,
-            child: InkWell(
-              onTap: _contrast
-                  ? null
-                  : () async {
-                      await launchUrl(
-                        Uri.parse('https://www.openstreetmap.org/copyright'),
-                      );
-                    },
-              child: Padding(
-                padding: const EdgeInsets.all(5),
-                child: Text(
-                  _contrast
-                      ? "archiMap · FIU plan"
-                      : isPilot && showPlan
-                      ? 'archiMap · © OpenStreetMap contributors'
-                      : '© OpenStreetMap contributors',
-                  textScaler: TextScaler.noScaling,
-                  style: const TextStyle(fontSize: 11),
+        if (!_satellite)
+          Positioned(
+            bottom: 0,
+            right: 0,
+            child: Material(
+              color: Colors.white,
+              child: InkWell(
+                onTap: _contrast
+                    ? null
+                    : () async {
+                        await launchUrl(
+                          Uri.parse('https://www.openstreetmap.org/copyright'),
+                        );
+                      },
+                child: Padding(
+                  padding: const EdgeInsets.all(5),
+                  child: Text(
+                    _contrast
+                        ? "archiMap · FIU plan"
+                        : isPilot && showPlan
+                        ? 'archiMap · © OpenStreetMap contributors'
+                        : '© OpenStreetMap contributors',
+                    textScaler: TextScaler.noScaling,
+                    style: const TextStyle(fontSize: 11),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -1070,7 +1293,9 @@ class _PilotPageState extends State<PilotPage> {
     final other = first ? end : start;
     final options = points.values.where((p) => p.id != other).toList()
       ..sort((a, b) => label(a).compareTo(label(b)));
-    final chosen = await showDialog<int>(
+    final locationChoice = Object();
+    final revision = routeRevision;
+    final chosen = await showDialog<Object>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, update) {
@@ -1080,72 +1305,184 @@ class _PilotPageState extends State<PilotPage> {
           return Dialog(
             insetPadding: const EdgeInsets.all(14),
             backgroundColor: Colors.white,
+            clipBehavior: Clip.antiAlias,
             child: SizedBox(
               width: 440,
               height: 515,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            first
-                                ? 'Choose a starting point'
-                                : 'Choose a destination',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 20,
-                              color: navy,
+              child: CustomScrollView(
+                key: const ValueKey('campusPlaceList'),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Semantics(
+                                  header: true,
+                                  child: Text(
+                                    first
+                                        ? 'Choose a starting point'
+                                        : 'Choose a destination',
+                                    style: const TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w700,
+                                      color: navy,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Close',
+                                onPressed: () => Navigator.pop(ctx),
+                                icon: const Icon(Icons.close),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          TextField(
+                            key: const ValueKey('campusPlaceSearch'),
+                            textInputAction: TextInputAction.search,
+                            onChanged: (v) =>
+                                update(() => query = searchable(v)),
+                            decoration: const InputDecoration(
+                              labelText: 'Name or point number',
+                              prefixIcon: Icon(Icons.search),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (first && query.isEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+                        child: Material(
+                          borderRadius: BorderRadius.circular(14),
+                          color: const Color(0xFFE4F5EF),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: const ValueKey('chooseGpsStart'),
+                            onTap: () => Navigator.pop(ctx, locationChoice),
+                            child: const Padding(
+                              padding: EdgeInsets.all(14),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.my_location, color: teal),
+                                  SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Use my location',
+                                          style: TextStyle(
+                                            color: teal,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 16,
+                                          ),
+                                        ),
+                                        SizedBox(height: 3),
+                                        Text(
+                                          'Check GPS once. Map tiles may reveal the area.',
+                                          style: TextStyle(
+                                            color: navy,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                        IconButton(
-                          tooltip: 'Close',
-                          onPressed: () => Navigator.pop(ctx),
-                          icon: const Icon(Icons.close),
-                        ),
-                      ],
-                    ),
-                    TextField(
-                      autofocus: true,
-                      onChanged: (v) => update(() => query = searchable(v)),
-                      decoration: const InputDecoration(
-                        hintText: 'Name or point number',
-                        prefixIcon: Icon(Icons.search),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Expanded(
-                      child: items.isEmpty
-                          ? const Center(child: Text('No matching points.'))
-                          : ListView.builder(
-                              itemCount: items.length,
-                              itemBuilder: (_, i) {
-                                final p = items[i];
-                                return ListTile(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                  ),
-                                  title: Text(label(p)),
-                                  leading: Icon(campusPlaceIcon(label(p))),
-                                  trailing: Text('#${p.id}'),
-                                  selected: p.id == (first ? start : end),
-                                  onTap: () => Navigator.pop(ctx, p.id),
-                                );
-                              },
-                            ),
+                  if (items.isEmpty)
+                    const SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text(
+                          'No matching points.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
                     ),
-                  ],
-                ),
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate((_, i) {
+                      final p = items[i];
+                      final selected = p.id == (first ? start : end);
+                      return Material(
+                        color: selected
+                            ? const Color(0xFFE9F5F1)
+                            : Colors.white,
+                        child: InkWell(
+                          key: ValueKey('campusPlace-${p.id}'),
+                          onTap: () => Navigator.pop(ctx, p.id),
+                          child: Semantics(
+                            button: true,
+                            selected: selected,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 15,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    selected
+                                        ? Icons.check_circle
+                                        : campusPlaceIcon(label(p)),
+                                    color: selected ? teal : navy,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      label(p),
+                                      style: const TextStyle(
+                                        color: navy,
+                                        fontSize: 16,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '#${p.id}',
+                                    style: const TextStyle(
+                                      color: Color(0xFF48646A),
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }, childCount: items.length),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                ],
               ),
             ),
           );
         },
       ),
     );
-    if (!mounted || chosen == null) {
+    if (!mounted || busy || revision != routeRevision || chosen == null) {
+      return;
+    }
+    if (first && identical(chosen, locationChoice)) {
+      await locateAndRoute(originOnly: true);
+      return;
+    }
+    if (chosen is! int || !points.containsKey(chosen)) {
       return;
     }
     change(() {
@@ -1164,6 +1501,8 @@ class _PilotPageState extends State<PilotPage> {
 
   Widget picker(bool first) {
     final id = first ? start : end;
+    final gps = first && _gpsOrigin;
+    final filled = gps || id != null;
     final title = first ? AppText.from : AppText.to;
     return InkWell(
       key: ValueKey(first ? 'from' : 'to'),
@@ -1202,7 +1541,7 @@ class _PilotPageState extends State<PilotPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (id != null)
+                  if (filled)
                     Text(
                       title,
                       style: const TextStyle(
@@ -1211,13 +1550,15 @@ class _PilotPageState extends State<PilotPage> {
                       ),
                     ),
                   Text(
-                    id == null ? title : label(points[id]!),
+                    gps
+                        ? 'My location'
+                        : id == null
+                        ? title
+                        : label(points[id]!),
                     style: TextStyle(
                       fontSize: 15,
-                      color: id == null ? const Color(0xFF425C65) : navy,
-                      fontWeight: id == null
-                          ? FontWeight.w500
-                          : FontWeight.w700,
+                      color: filled ? navy : const Color(0xFF425C65),
+                      fontWeight: filled ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
                 ],
@@ -1255,13 +1596,15 @@ class _PilotPageState extends State<PilotPage> {
         Padding(
           padding: const EdgeInsets.only(right: 5),
           child: IconButton(
-            tooltip: AppText.reverse,
+            tooltip: _gpsOrigin
+                ? 'Choose a fixed start to reverse'
+                : AppText.reverse,
             style: IconButton.styleFrom(
               backgroundColor: Colors.white,
               foregroundColor: teal,
               side: const BorderSide(color: Color(0xFFD7E3E3)),
             ),
-            onPressed: busy || (start == null && end == null)
+            onPressed: busy || _gpsOrigin || (start == null && end == null)
                 ? null
                 : () => change(() {
                     final old = start;
@@ -1329,6 +1672,25 @@ class _PilotPageState extends State<PilotPage> {
     );
   }
 
+  String get _plannerActionLabel {
+    if (!_gpsOrigin && start == null) return 'Choose starting point';
+    if (end == null) return 'Choose destination';
+    return _gpsOrigin ? 'Route from my location' : AppText.calculate;
+  }
+
+  Future<void> _nextPlannerStep() async {
+    if (busy) return;
+    if (!_gpsOrigin && start == null) {
+      await choose(true);
+    } else if (end == null) {
+      await choose(false);
+    } else if (_gpsOrigin) {
+      await locateAndRoute();
+    } else {
+      await calculate();
+    }
+  }
+
   Widget routeAction() => FilledButton(
     key: const ValueKey('calculate'),
     style: FilledButton.styleFrom(
@@ -1340,9 +1702,7 @@ class _PilotPageState extends State<PilotPage> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     ),
-    onPressed: busy || start == null || end == null || start == end
-        ? null
-        : () => calculate(),
+    onPressed: busy ? null : _nextPlannerStep,
     child: Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -1360,7 +1720,7 @@ class _PilotPageState extends State<PilotPage> {
                 ? 'Locating…'
                 : busy
                 ? AppText.calculating
-                : AppText.calculate,
+                : _plannerActionLabel,
             textAlign: TextAlign.center,
             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
           ),
@@ -1368,6 +1728,88 @@ class _PilotPageState extends State<PilotPage> {
       ],
     ),
   );
+
+  void _editCampusRoute() {
+    if (busy) return;
+    setState(() {
+      _clearRoutes();
+      error = null;
+      if (gpsNote != null) {
+        // Keep the user's choice. Do not silently use the snapped point as GPS.
+        start = null;
+        gpsNote = null;
+        _gpsOrigin = true;
+      }
+    });
+    if (panelScroll.hasClients) panelScroll.jumpTo(0);
+    if (controllerReady && points.isNotEmpty) {
+      controller.fitCamera(fit(points.values));
+    }
+  }
+
+  Widget _previewHeading(Journey result) {
+    final name = choices.isEmpty
+        ? 'Route preview'
+        : choices
+              .firstWhere(
+                (choice) => identical(choice.journey, result),
+                orElse: () => choices.first,
+              )
+              .label;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                name,
+                style: const TextStyle(
+                  color: Color(0xFFC2F8E5),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            TextButton.icon(
+              key: const ValueKey('editCampusRoute'),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: busy ? null : _editCampusRoute,
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: const Text('Edit route'),
+            ),
+          ],
+        ),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            Text(
+              '${result.metres.toStringAsFixed(1)} m',
+              style: const TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+            Text(
+              '${profiles[profile]} · ${result.points.length - 1} segments',
+              style: const TextStyle(color: Color(0xFFD2EDE8)),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 
   Widget planner() => LayoutBuilder(
     builder: (context, box) {
@@ -1383,7 +1825,7 @@ class _PilotPageState extends State<PilotPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(child: panel(pinned)),
-            if (pinned)
+            if (pinned && journey == null)
               DecoratedBox(
                 decoration: const BoxDecoration(
                   border: Border(top: BorderSide(color: Color(0xFFE0E9E9))),
@@ -1407,28 +1849,34 @@ class _PilotPageState extends State<PilotPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Plan your route',
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                    color: navy,
-                    letterSpacing: -0.8,
+          if (result == null)
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Plan your route',
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: navy,
+                      letterSpacing: -0.8,
+                    ),
                   ),
                 ),
-              ),
-              IconButton(
-                tooltip: AppText.reset,
-                icon: const Icon(Icons.restart_alt),
-                onPressed: busy || (start == null && end == null)
-                    ? null
-                    : () => change(() => start = end = null),
-              ),
-            ],
-          ),
+                IconButton(
+                  key: const ValueKey('clearCampusPoints'),
+                  tooltip: AppText.reset,
+                  icon: const Icon(Icons.restart_alt),
+                  onPressed:
+                      busy || (!_gpsOrigin && start == null && end == null)
+                      ? null
+                      : () => change(() {
+                          _gpsOrigin = false;
+                          start = end = null;
+                        }),
+                ),
+              ],
+            ),
           if (_positionInfo != null) _readingCard(),
           if (result != null || error != null)
             Semantics(
@@ -1446,7 +1894,12 @@ class _PilotPageState extends State<PilotPage> {
                   color: result == null ? const Color(0xFFFFF0E9) : null,
                   borderRadius: BorderRadius.circular(18),
                 ),
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  result == null ? 16 : 4,
+                  16,
+                  10,
+                ),
                 child: result == null
                     ? Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1467,49 +1920,7 @@ class _PilotPageState extends State<PilotPage> {
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.route_rounded,
-                                color: Color(0xFF96EACE),
-                                size: 20,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  choices.isEmpty
-                                      ? 'Route preview'
-                                      : choices
-                                            .firstWhere(
-                                              (choice) => identical(
-                                                choice.journey,
-                                                result,
-                                              ),
-                                              orElse: () => choices.first,
-                                            )
-                                            .label,
-                                  style: const TextStyle(
-                                    color: Color(0xFFC2F8E5),
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            '${result.metres.toStringAsFixed(1)} m',
-                            style: const TextStyle(
-                              fontSize: 32,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
-                          ),
-                          Text(
-                            '${profiles[profile]} · ${result.points.length - 1} segments',
-                            style: const TextStyle(color: Color(0xFFD2EDE8)),
-                          ),
+                          _previewHeading(result),
                           for (final warning in result.warnings)
                             Padding(
                               padding: const EdgeInsets.only(top: 6),
@@ -1566,34 +1977,34 @@ class _PilotPageState extends State<PilotPage> {
               padding: const EdgeInsets.only(bottom: 12),
               child: comparePanel(result),
             ),
-          if (result == null && error == null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 18),
-              child: Text(
-                '${points.length} points · Select on the map or search by name.',
-                style: const TextStyle(color: Color(0xFF4B6369)),
+          if (result == null) ...[
+            routeFields(),
+            const SizedBox(height: 10),
+            if (!_gpsOrigin)
+              OutlinedButton.icon(
+                key: const ValueKey('routeFromLocation'),
+                onPressed: busy ? null : () => locateAndRoute(),
+                icon: const Icon(Icons.my_location),
+                label: Text(
+                  locating
+                      ? 'Finding location…'
+                      : end == null
+                      ? 'Show my location'
+                      : 'Route from my location',
+                ),
               ),
+            Text(
+              _gpsOrigin
+                  ? 'Routing sends a fresh, nearby GPS reading to the route server. No live tracking.'
+                  : end != null
+                  ? 'GPS routing sends a fresh, nearby reading to the route server.'
+                  : start == null
+                  ? 'Use nearby GPS as your start. Map tiles may reveal the area.'
+                  : 'Map preview only. Map tiles may reveal the area.',
+              style: const TextStyle(fontSize: 13, color: Color(0xFF425F64)),
             ),
-          routeFields(),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            key: const ValueKey('routeFromLocation'),
-            onPressed: busy ? null : locateAndRoute,
-            icon: const Icon(Icons.my_location),
-            label: Text(
-              locating
-                  ? 'Finding location…'
-                  : end == null
-                  ? 'Show my location'
-                  : 'Route from my location',
-            ),
-          ),
-          Text(
-            end == null
-                ? 'One reading for the map only. Map tiles may reveal the area you view.'
-                : 'Takes a new reading. Only precise, nearby coordinates are sent to the route server.',
-            style: const TextStyle(fontSize: 13, color: Color(0xFF425F64)),
-          ),
+            if (!pinned) ...[const SizedBox(height: 10), routeAction()],
+          ],
           const SizedBox(height: 18),
           const Text(
             AppText.profile,
@@ -1623,6 +2034,25 @@ class _PilotPageState extends State<PilotPage> {
             },
           ),
           const SizedBox(height: 14),
+          if (widget.onNavigationProfile != null)
+            ListTile(
+              key: const ValueKey('personal-route'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.person_outline, color: teal),
+              title: Text(
+                widget.accountProfile == null
+                    ? 'Sign in for personal routes'
+                    : 'Use my navigation profile',
+              ),
+              subtitle: Text(
+                widget.accountProfile == null
+                    ? 'No account needed for general routes. Sign in for a saved profile and destination.'
+                    : 'Choose your saved mobility profile and favourite destination.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              enabled: !busy,
+              onTap: busy ? null : _applyNavigationProfile,
+            ),
           Material(
             color: preferences.summary.isEmpty
                 ? const Color(0xFFF2F6F6)
@@ -1654,7 +2084,13 @@ class _PilotPageState extends State<PilotPage> {
             ),
           ),
           const SizedBox(height: 14),
-          if (!pinned) routeAction(),
+          if (isPilot)
+            TextButton.icon(
+              key: const ValueKey('buildingAccess'),
+              icon: const Icon(Icons.accessible),
+              label: const Text('FIU building access · Not verified'),
+              onPressed: () => showFiuAccess(context, profile: profile),
+            ),
           if (widget.showReports) ...[
             const SizedBox(height: 16),
             Row(
@@ -1699,13 +2135,6 @@ class _PilotPageState extends State<PilotPage> {
               ),
             ),
           ],
-          if (isPilot)
-            TextButton.icon(
-              key: const ValueKey('buildingAccess'),
-              icon: const Icon(Icons.accessible),
-              label: const Text('FIU building access · Not verified'),
-              onPressed: () => showFiuAccess(context),
-            ),
           if (isPilot && (showPlan || _contrast))
             const Padding(
               padding: EdgeInsets.only(top: 18),
@@ -1819,6 +2248,8 @@ class _PilotPageState extends State<PilotPage> {
         ),
       ),
       actions: [
+        if (points.isNotEmpty && isPilot)
+          WeatherButton(key: const ValueKey('campusWeather'), profile: profile),
         if (points.isNotEmpty)
           IconButton(
             key: const ValueKey('expandCampusMap'),

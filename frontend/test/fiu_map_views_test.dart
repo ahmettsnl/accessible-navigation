@@ -112,6 +112,13 @@ void main() {
         await t.pumpAndSettle();
       }
 
+      await tap(key('mapViews'));
+      await tap(key('view-satellite'));
+      expect(find.text('FIU plan'), findsOneWidget);
+      await tap(key('focusSatelliteCampus'));
+      expect(find.byType(CampusPlan), findsOneWidget);
+      expect(key('satelliteCredits'), findsNothing);
+      expect(calls, 0);
       await tap(key('from'));
       await tap(find.text('West road · south end'));
       await tap(key('to'));
@@ -119,9 +126,14 @@ void main() {
       await tap(key('calculate'));
       expect(calls, 1);
       await tap(key('campusNext'));
-      for (final view in ['contrast', 'street', 'plan']) {
+      for (final view in ['contrast', 'satellite', 'street', 'plan']) {
         await tap(key('mapViews'));
         await tap(key('view-$view'));
+        expect(
+          key('satelliteCredits'),
+          view == 'satellite' ? findsOneWidget : findsNothing,
+        );
+        expect(calls, 1);
         expect(find.text('125.0 m'), findsOneWidget);
         expect(find.text('Directions · 2 of 2'), findsOneWidget);
         expect(
