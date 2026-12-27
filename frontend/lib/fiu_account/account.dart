@@ -12,12 +12,14 @@ class AccountPage extends StatefulWidget {
   final Session? session;
   final ValueChanged<Session?> onSession;
   final VoidCallback onMap;
+  final VoidCallback? onNavigationProfile;
   const AccountPage({
     super.key,
     required this.api,
     required this.session,
     required this.onSession,
     required this.onMap,
+    this.onNavigationProfile,
   });
   @override
   State<AccountPage> createState() => _AccountPageState();
@@ -196,7 +198,7 @@ class _AccountPageState extends State<AccountPage> {
         Text(
           creating
               ? 'Your mobility profile will be saved for campus routes.'
-              : 'Use the same account on the web and on your phone.',
+              : 'General routes work without signing in. Sign in to save a personal profile and a destination.',
           style: _hint,
         ),
         const SizedBox(height: 20),
@@ -548,6 +550,15 @@ class _AccountPageState extends State<AccountPage> {
         label: const Text('Edit profile'),
       ),
       const SizedBox(height: 8),
+      if (widget.onNavigationProfile != null) ...[
+        OutlinedButton.icon(
+          key: const ValueKey('navigation-profile'),
+          icon: const Icon(Icons.person_outline),
+          label: const Text('Navigation profile'),
+          onPressed: busy ? null : widget.onNavigationProfile,
+        ),
+        const SizedBox(height: 8),
+      ],
       action('Back to campus', Icons.map_outlined, widget.onMap),
       const SizedBox(height: 8),
       TextButton.icon(

@@ -23,6 +23,7 @@ from app.services.user_service import (
     update_user_profile,
     change_user_password
 )
+from app.navigation_profile import register_navigation_profile
 
 
 router = APIRouter(
@@ -100,3 +101,6 @@ def change_my_password(
         current_user,
         data
     )
+
+
+register_navigation_profile(router, get_current_user, get_db)
