@@ -53,6 +53,7 @@ class PilotPage extends StatefulWidget {
     this.sharedMobility,
     this.onMobilityChanged,
     this.accountProfile,
+    this.onNavigationProfile,
     this.onReport,
     this.showTiles = true,
     this.showReports = false,
@@ -63,6 +64,7 @@ class PilotPage extends StatefulWidget {
   final String? sharedMobility;
   final ValueChanged<String>? onMobilityChanged;
   final String? accountProfile;
+  final Future<int?> Function(Map<int, String>)? onNavigationProfile;
   final ValueChanged<int?>? onReport;
   final bool showTiles, showReports;
   final int reportRevision;
@@ -476,6 +478,7 @@ class _PilotPageState extends State<PilotPage> {
     }
     if (widget.accountProfile == null) {
       profile = 'standard';
+      start = end = null;
     } else if (profiles.containsKey(widget.accountProfile)) {
       profile = widget.accountProfile!;
     }
@@ -742,6 +745,65 @@ class _PilotPageState extends State<PilotPage> {
         gpsNote = null;
       }
     });
+  }
+
+  Future<void> _applyNavigationProfile() async {
+    final open = widget.onNavigationProfile;
+    if (busy || open == null) {
+      return;
+    }
+    final revision = sessionRevision;
+    final id = await open({for (final p in points.values) p.id: label(p)});
+    if (!mounted ||
+        busy ||
+        revision != sessionRevision ||
+        id == null ||
+        !profiles.containsKey(widget.accountProfile)) {
+      return;
+    }
+    final saved = widget.accountProfile!;
+    if (id != 0 && !points.containsKey(id)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This destination is no longer available.'),
+        ),
+      );
+      return;
+    }
+    change(() {
+      profile = saved;
+      if (gpsNote != null) {
+        start = null;
+        gpsNote = null;
+        _gpsOrigin = true;
+      }
+      if (id != 0) {
+        if (start == id) {
+          start = null;
+        }
+        end = id;
+      }
+    });
+    widget.onMobilityChanged?.call(saved);
+    if (panelScroll.hasClients) {
+      panelScroll.jumpTo(0);
+    }
+    if (id != 0 && controllerReady) {
+      if (start == null) {
+        controller.move(points[id]!.position, 19);
+      } else {
+        controller.fitCamera(fit([points[start]!, points[id]!]));
+      }
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          id == 0
+              ? 'Mobility profile applied.'
+              : 'Destination: ${label(points[id]!)}',
+        ),
+      ),
+    );
   }
 
   Future<void> editPreferences() async {
@@ -1972,6 +2034,25 @@ class _PilotPageState extends State<PilotPage> {
             },
           ),
           const SizedBox(height: 14),
+          if (widget.onNavigationProfile != null)
+            ListTile(
+              key: const ValueKey('personal-route'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.person_outline, color: teal),
+              title: Text(
+                widget.accountProfile == null
+                    ? 'Sign in for personal routes'
+                    : 'Use my navigation profile',
+              ),
+              subtitle: Text(
+                widget.accountProfile == null
+                    ? 'No account needed for general routes. Sign in for a saved profile and destination.'
+                    : 'Choose your saved mobility profile and favourite destination.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              enabled: !busy,
+              onTap: busy ? null : _applyNavigationProfile,
+            ),
           Material(
             color: preferences.summary.isEmpty
                 ? const Color(0xFFF2F6F6)

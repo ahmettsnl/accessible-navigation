@@ -10,6 +10,8 @@ import '../fiu_reports/moderation.dart';
 import '../fiu_reports/moderation_api.dart';
 import 'account.dart';
 import 'auth_api.dart';
+import '../fiu_campus/places.dart' show pointName;
+import 'navigation_profile.dart';
 
 void main() => runApp(
   MaterialApp(
@@ -75,6 +77,37 @@ class _AccountShellState extends State<AccountShell> {
   int? reportPoint;
   int selection = 0;
   late final pilot = PilotApi(client);
+
+  Future<int?> _navigationProfile([Map<int, String>? places]) async {
+    final user = session;
+    if (user == null) {
+      navigate(2);
+      return null;
+    }
+    final result = await Navigator.of(context).push<int>(
+      MaterialPageRoute<int>(
+        builder: (_) => NavigationProfilePage(
+          store: NavigationStore(api, user),
+          area: pilot.area,
+          forRoute: places != null,
+          onExpired: expired,
+          places: () async {
+            if (places != null) {
+              return places;
+            }
+            final points = await pilot.load();
+            return {
+              for (final point in points.values) point.id: pointName(point),
+            };
+          },
+        ),
+      ),
+    );
+    if (!mounted || session?.token != user.token) {
+      return null;
+    }
+    return result;
+  }
 
   void changeSession(Session? value) {
     setState(() {
@@ -142,6 +175,7 @@ class _AccountShellState extends State<AccountShell> {
           context: context,
           removeBottom: index != 0,
           child: campus.PilotPage(
+            onNavigationProfile: (places) => _navigationProfile(places),
             sharedMobility: _mobility,
             onMobilityChanged: _shareMobility,
             transport: widget.mapClient,
@@ -169,6 +203,9 @@ class _AccountShellState extends State<AccountShell> {
           context: context,
           removeBottom: index != 2,
           child: AccountPage(
+            onNavigationProfile: () {
+              _navigationProfile();
+            },
             api: api,
             session: session,
             onSession: changeSession,
