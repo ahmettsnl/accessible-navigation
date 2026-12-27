@@ -1,5 +1,7 @@
 import '../app_text.dart';
+
 import 'package:material_ui/material_ui.dart';
+
 import '../fiu_pilot/api.dart' show profiles;
 import 'auth_api.dart';
 
@@ -13,6 +15,7 @@ class AccountPage extends StatefulWidget {
   final ValueChanged<Session?> onSession;
   final VoidCallback onMap;
   final VoidCallback? onNavigationProfile;
+  final VoidCallback? onDashboard;
   const AccountPage({
     super.key,
     required this.api,
@@ -20,6 +23,7 @@ class AccountPage extends StatefulWidget {
     required this.onSession,
     required this.onMap,
     this.onNavigationProfile,
+    this.onDashboard,
   });
   @override
   State<AccountPage> createState() => _AccountPageState();
@@ -196,9 +200,7 @@ class _AccountPageState extends State<AccountPage> {
         heading(creating ? 'Create an account' : AppText.signIn),
         const SizedBox(height: 6),
         Text(
-          creating
-              ? 'Your mobility profile will be saved for campus routes.'
-              : 'General routes work without signing in. Sign in to save a personal profile and a destination.',
+          creating ? 'Your mobility profile will be saved for campus routes.' : 'General routes work without signing in. Sign in to save a personal profile and a destination.',
           style: _hint,
         ),
         const SizedBox(height: 20),
@@ -521,6 +523,15 @@ class _AccountPageState extends State<AccountPage> {
       const SizedBox(height: 6),
       Text(user.email, style: _hint),
       const SizedBox(height: 22),
+      if (user.role == 'Administrator' && widget.onDashboard != null) ...[
+        FilledButton.icon(
+          key: const ValueKey('adminDashboard'),
+          icon: const Icon(Icons.dashboard_outlined),
+          label: const Text('Admin dashboard'),
+          onPressed: busy ? null : widget.onDashboard,
+        ),
+        const SizedBox(height: 10),
+      ],
       if (error != null || notice != null) message,
       ListTile(
         contentPadding: EdgeInsets.zero,
