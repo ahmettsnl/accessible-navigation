@@ -1,5 +1,6 @@
 
 from typing import Literal
+from app.dashboard import router as dashboard_router
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from app.db.session import get_db
@@ -166,3 +167,5 @@ def get_suggested_edges(
         limit
     )
 
+
+router.include_router(dashboard_router)
