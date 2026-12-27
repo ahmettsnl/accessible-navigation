@@ -12,6 +12,7 @@ import 'account.dart';
 import 'auth_api.dart';
 import '../fiu_campus/places.dart' show pointName;
 import 'navigation_profile.dart';
+import 'profile_picker.dart';
 
 void main() => runApp(
   MaterialApp(
@@ -78,23 +79,19 @@ class _AccountShellState extends State<AccountShell> {
   int selection = 0;
   late final pilot = PilotApi(client);
 
-  Future<int?> _navigationProfile([Map<int, String>? places]) async {
+  Future<void> _navigationProfile() async {
     final user = session;
     if (user == null) {
       navigate(2);
-      return null;
+      return;
     }
-    final result = await Navigator.of(context).push<int>(
-      MaterialPageRoute<int>(
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
         builder: (_) => NavigationProfilePage(
           store: NavigationStore(api, user),
           area: pilot.area,
-          forRoute: places != null,
           onExpired: expired,
           places: () async {
-            if (places != null) {
-              return places;
-            }
             final points = await pilot.load();
             return {
               for (final point in points.values) point.id: pointName(point),
@@ -103,10 +100,31 @@ class _AccountShellState extends State<AccountShell> {
         ),
       ),
     );
+  }
+
+  Future<RouteChoice?> _pickProfile(Map<int, String> places) async {
+    final user = session;
+    if (user == null) {
+      navigate(2);
+      return null;
+    }
+    final store = NavigationStore(api, user);
+    final choice = await showProfilePicker(
+      context: context,
+      name: user.name,
+      preferred: user.profile,
+      places: places,
+      readFavourite: () => store.favourite(pilot.area),
+      onExpired: () {
+        if (mounted && session?.token == user.token) {
+          expired();
+        }
+      },
+    );
     if (!mounted || session?.token != user.token) {
       return null;
     }
-    return result;
+    return choice;
   }
 
   void changeSession(Session? value) {
@@ -175,7 +193,7 @@ class _AccountShellState extends State<AccountShell> {
           context: context,
           removeBottom: index != 0,
           child: campus.PilotPage(
-            onNavigationProfile: (places) => _navigationProfile(places),
+            onNavigationProfile: _pickProfile,
             sharedMobility: _mobility,
             onMobilityChanged: _shareMobility,
             transport: widget.mapClient,

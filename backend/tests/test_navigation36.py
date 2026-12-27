@@ -68,3 +68,20 @@ class NavigationProfiles(unittest.TestCase):
             self.assertEqual(resp.status_code, 422)
             self.assertNotIn(self.details["phone"], resp.text)
         self.assertIsNone(self.client.get(self.url, headers=self.a).json()["profile"])
+
+    def test_blank_disability_and_pin(self):
+        data = dict(self.details, disability_type="", address="FIU [pin: 35.329921, 33.361406]")
+        self.assertEqual(self.client.patch(self.url, headers=self.a, json=data).status_code, 200)
+        self.assertEqual(self.client.get(self.url, headers=self.a).json()["profile"], data)
+        for value in (True, None, "a" * 81):
+            response = self.client.patch(self.url, headers=self.a, json=dict(data,disability_type=value))
+            self.assertEqual(response.status_code, 422)
+
+    def test_picker_summary_excludes_contact_data(self):
+        url = self.url + "?summary=true"
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.assertEqual(self.client.patch(self.url, headers=self.a, json=self.details).status_code, 200)
+        self.assertIsNone(self.client.get(url, headers=self.b).json()["profile"])
+        response = self.client.get(url, headers=self.a)
+        self.assertEqual(response.json()["profile"], {"favorite_node_id":8,"favorite_area_id":1})
+        self.assertIn("no-store", response.headers["cache-control"])

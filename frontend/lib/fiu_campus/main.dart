@@ -20,6 +20,7 @@ import '../fiu_archimap/geometry.dart' as g;
 import 'places.dart';
 import '../fiu_pilot/route_preferences.dart';
 import 'preference_dialog.dart';
+import '../fiu_account/profile_picker.dart' show RouteChoice;
 
 const teal = Color(0xFF006D5F);
 const navy = Color(0xFF102E38);
@@ -64,7 +65,7 @@ class PilotPage extends StatefulWidget {
   final String? sharedMobility;
   final ValueChanged<String>? onMobilityChanged;
   final String? accountProfile;
-  final Future<int?> Function(Map<int, String>)? onNavigationProfile;
+  final Future<RouteChoice?> Function(Map<int, String>)? onNavigationProfile;
   final ValueChanged<int?>? onReport;
   final bool showTiles, showReports;
   final int reportRevision;
@@ -753,15 +754,17 @@ class _PilotPageState extends State<PilotPage> {
       return;
     }
     final revision = sessionRevision;
-    final id = await open({for (final p in points.values) p.id: label(p)});
+    final choice = await open({for (final p in points.values) p.id: label(p)});
     if (!mounted ||
         busy ||
         revision != sessionRevision ||
-        id == null ||
-        !profiles.containsKey(widget.accountProfile)) {
+        choice == null ||
+        widget.accountProfile == null ||
+        !profiles.containsKey(choice.profile)) {
       return;
     }
-    final saved = widget.accountProfile!;
+    final saved = choice.profile;
+    final id = choice.destination ?? 0;
     if (id != 0 && !points.containsKey(id)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -795,15 +798,6 @@ class _PilotPageState extends State<PilotPage> {
         controller.fitCamera(fit([points[start]!, points[id]!]));
       }
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          id == 0
-              ? 'Mobility profile applied.'
-              : 'Destination: ${label(points[id]!)}',
-        ),
-      ),
-    );
   }
 
   Future<void> editPreferences() async {
@@ -2047,7 +2041,7 @@ class _PilotPageState extends State<PilotPage> {
               subtitle: Text(
                 widget.accountProfile == null
                     ? 'No account needed for general routes. Sign in for a saved profile and destination.'
-                    : 'Choose your saved mobility profile and favourite destination.',
+                    : 'Select a profile for this route and optionally use your favourite.',
               ),
               trailing: const Icon(Icons.chevron_right),
               enabled: !busy,
