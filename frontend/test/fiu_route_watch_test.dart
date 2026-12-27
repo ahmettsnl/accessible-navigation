@@ -76,6 +76,46 @@ class _Scenario {
 }
 
 void main() {
+  testWidgets('Notification shade keeps the same stream and deviation state', (
+    t,
+  ) async {
+    final s = _Scenario();
+    await s.open(t);
+    await s.deviate(t);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(state);
+      await t.pumpAndSettle();
+      expect(s.stream.hasListener, isTrue);
+      expect(find.text('You may be off route'), findsOneWidget);
+      expect(find.text('Stop tracking'), findsOneWidget);
+      expect(s.starts, 1);
+      expect(s.posts, 0);
+    }
+    await _tap(t, 'Stop tracking');
+    expect(s.stream.hasListener, isFalse);
+  });
+
+  testWidgets(
+    'Starting during focus loss still stops when hidden and stays stopped',
+    (t) async {
+      final s = _Scenario();
+      await s.open(t);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await _tap(t, 'Start tracking');
+      expect(s.stream.hasListener, isTrue);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await t.pumpAndSettle();
+      expect(s.stream.hasListener, isFalse);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(find.text('Start tracking'), findsOneWidget);
+      expect(s.stream.hasListener, isFalse);
+      expect(s.starts, 1);
+    },
+  );
   test('Distance uses the segment interior, repeated points and both ends', () {
     final shape = RouteShape(const [
       (lat: 35.0, lon: 33.0),
