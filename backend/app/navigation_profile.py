@@ -14,6 +14,9 @@ def validate(payload):
     values = {}
     for key, limit in FIELDS.items():
         value = payload[key]
+        if key == "disability_type" and isinstance(value, str) and not value.strip():
+            values[key] = ""
+            continue
         if not isinstance(value, str) or not 2 <= len(value.strip()) <= limit or not value.strip().isprintable():
             raise HTTPException(422, "Check " + key.replace("_", " ") + ".")
         value = value.strip()
@@ -38,11 +41,12 @@ def register_navigation_profile(router, current_account, session_provider):
         return key
 
     @router.get("/me/navigation")
-    def read_navigation_profile(response: Response, user=Depends(current_account),
+    def read_navigation_profile(response: Response, summary: bool = False, user=Depends(current_account),
                                 db=Depends(session_provider)):
         uid = owner(user, response)
+        columns = "favorite_node_id, favorite_area_id" if summary else COLUMNS
         result = db.execute(text(
-            f"SELECT {COLUMNS} FROM navigation_profiles WHERE user_id = :uid"
+            f"SELECT {columns} FROM navigation_profiles WHERE user_id = :uid"
         ), {"uid": uid}).mappings().first()
         return {"profile": dict(result) if result else None}
 

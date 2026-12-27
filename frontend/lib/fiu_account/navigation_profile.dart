@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../fiu_pilot/api.dart' show profiles;
 import 'auth_api.dart';
+import 'address_map.dart';
+import 'disability_choice.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 
 const _teal = Color(0xff006d5f);
 const _ink = Color(0xff102e38);
@@ -17,6 +20,9 @@ const _fields = <String, (String, int)>{
 
 String? navigationFieldError(String key, String? input) {
   final value = input?.trim() ?? '';
+  if (key == 'disability_type' && value.isEmpty) {
+    return null;
+  }
   final field = _fields[key]!;
   if (value.length < 2 || value.length > field.$2) {
     return 'Enter 2 to ${field.$2} characters.';
@@ -34,6 +40,54 @@ class NavigationStore {
   const NavigationStore(this.api, this.session);
   final AuthApi api;
   final Session session;
+
+  Future<int?> favourite(int area) async {
+    if (session.token.trim().isEmpty) {
+      throw const AuthFailure('Sign in again.', expired: true);
+    }
+    final url = Uri.parse(
+      "${api.base.replaceFirst(RegExp(r'/+$'), '')}/auth/me/navigation?summary=true",
+    );
+    try {
+      final r = await api.client
+          .get(url, headers: {'Authorization': 'Bearer ${session.token}'})
+          .timeout(const Duration(seconds: 12));
+      if (r.statusCode == 401 || r.statusCode == 403) {
+        throw const AuthFailure('Sign in again.', expired: true);
+      }
+      if (r.statusCode != 200) {
+        throw const FormatException();
+      }
+      final raw = jsonDecode(utf8.decode(r.bodyBytes));
+      if (raw is! Map || !raw.containsKey('profile')) {
+        throw const FormatException();
+      }
+      final data = raw['profile'];
+      if (data == null) {
+        return null;
+      }
+      if (data is! Map || !data.containsKey('favorite_node_id')) {
+        throw const FormatException();
+      }
+      final id = data['favorite_node_id'];
+      if (id == null) {
+        return null;
+      }
+      if (id is! int || id <= 0 || data['favorite_area_id'] is! int) {
+        throw const FormatException();
+      }
+      if (data['favorite_area_id'] != area) {
+        throw const AuthFailure('Your favourite belongs to another area.');
+      }
+      return id;
+    } on AuthFailure {
+      rethrow;
+    } catch (_) {
+      throw const AuthFailure(
+        'Could not load the favourite. You can still choose a profile.',
+      );
+    }
+  }
 
   Future<Map<String, dynamic>?> request([Map<String, dynamic>? changes]) async {
     if (session.token.trim().isEmpty) {
@@ -115,13 +169,11 @@ class NavigationProfilePage extends StatefulWidget {
     required this.store,
     required this.area,
     required this.places,
-    required this.forRoute,
     required this.onExpired,
   });
   final NavigationStore store;
   final int area;
   final Future<Map<int, String>> Function() places;
-  final bool forRoute;
   final VoidCallback onExpired;
   @override
   State<NavigationProfilePage> createState() => _NavigationProfilePageState();
@@ -135,6 +187,26 @@ class _NavigationProfilePageState extends State<NavigationProfilePage> {
   int? _favorite, _area;
   String? _error;
   String? _profileNotice;
+  LatLng? _pin;
+
+  void _changePin(LatLng? pin) {
+    setState(() {
+      _pin = pin;
+      _dirty = true;
+      _error = null;
+    });
+  }
+
+  Future<void> _pickAddress() async {
+    FocusScope.of(context).unfocus();
+    final choice = await Navigator.of(context).push<LatLng>(
+      MaterialPageRoute<LatLng>(builder: (_) => AddressMapPage(initial: _pin)),
+    );
+    if (mounted && choice != null) {
+      _changePin(choice);
+    }
+  }
+
   bool get _available =>
       _favorite == null ||
       (_area == widget.area && _names.containsKey(_favorite));
@@ -179,7 +251,14 @@ class _NavigationProfilePageState extends State<NavigationProfilePage> {
         _form.currentState?.reset();
       }
       for (final k in _inputs.keys) {
-        _inputs[k]!.text = value?[k] as String? ?? '';
+        final raw = value?[k] as String? ?? '';
+        if (k == 'address') {
+          final parsed = ProfileAddress.parse(raw);
+          _inputs[k]!.text = parsed.label;
+          _pin = parsed.point;
+        } else {
+          _inputs[k]!.text = raw;
+        }
       }
       setState(() {
         _favorite = value?['favorite_node_id'] as int?;
@@ -239,7 +318,10 @@ class _NavigationProfilePageState extends State<NavigationProfilePage> {
     FocusScope.of(context).unfocus();
     if (_form.currentState!.validate()) {
       _run({
-        for (final k in _inputs.keys) k: _inputs[k]!.text.trim(),
+        for (final k in _inputs.keys)
+          k: k == 'address'
+              ? ProfileAddress(_inputs[k]!.text, _pin).encode()
+              : _inputs[k]!.text.trim(),
         'favorite_node_id': _favorite,
         'favorite_area_id': _area,
       });
@@ -258,8 +340,6 @@ class _NavigationProfilePageState extends State<NavigationProfilePage> {
   @override
   Widget build(BuildContext context) {
     final user = widget.store.session;
-    final canUse =
-        _saved && !_dirty && _available && profiles.containsKey(user.profile);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Navigation profile'),
@@ -291,7 +371,7 @@ class _NavigationProfilePageState extends State<NavigationProfilePage> {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'Change your name or mobility profile in Account → Edit profile. General routes are available without an account.',
+                      'Edit your name and default mobility profile in Account → Edit profile.',
                     ),
                     const SizedBox(height: 16),
                     if (_busy)
@@ -300,7 +380,7 @@ class _NavigationProfilePageState extends State<NavigationProfilePage> {
                       ),
                     if (_loaded) ...[
                       const Text(
-                        'These details are saved to your account. Only your mobility settings and selected points are used for routing. No call or message is sent.',
+                        'Your address and contact details stay in your account. Choosing a disability type does not change your routes.',
                       ),
                       for (final k in _fields.keys) ...[
                         const SizedBox(height: 14),
@@ -310,45 +390,96 @@ class _NavigationProfilePageState extends State<NavigationProfilePage> {
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           const Text(
-                            'Ask the person before saving their details.',
+                            'Ask before saving their details. No message is sent.',
                           ),
                           const SizedBox(height: 10),
                         ],
-                        TextFormField(
-                          key: ValueKey('nav-$k'),
-                          controller: _inputs[k],
-                          enabled: !_busy,
-                          maxLength: _fields[k]!.$2,
-                          keyboardType: k.endsWith('phone')
-                              ? TextInputType.phone
-                              : TextInputType.text,
-                          textInputAction: k == 'emergency_phone'
-                              ? TextInputAction.done
-                              : TextInputAction.next,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          decoration: InputDecoration(
-                            labelText: _fields[k]!.$1,
-                            counterText: '',
-                            border: const OutlineInputBorder(),
-                            errorMaxLines: 3,
-                          ),
-                          onChanged: (_) => _markChanged(),
-                          validator: (v) => navigationFieldError(k, v),
-                        ),
                         if (k == 'disability_type')
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () {
-                                      _inputs[k]!.text = 'Prefer not to say';
-                                      _markChanged();
-                                    },
-                              child: const Text('Prefer not to say'),
+                          DisabilityChoice(
+                            value: _inputs[k]!.text,
+                            onChanged: _busy
+                                ? null
+                                : (value) {
+                                    setState(() {
+                                      _inputs[k]!.text = value;
+                                      _dirty = true;
+                                      _error = null;
+                                    });
+                                  },
+                          )
+                        else
+                          TextFormField(
+                            key: ValueKey('nav-$k'),
+                            controller: _inputs[k],
+                            enabled: !_busy,
+                            maxLength: _fields[k]!.$2,
+                            keyboardType: k.endsWith('phone')
+                                ? TextInputType.phone
+                                : TextInputType.text,
+                            textInputAction: k == 'emergency_phone'
+                                ? TextInputAction.done
+                                : TextInputAction.next,
+                            autocorrect: false,
+                            enableSuggestions: false,
+                            decoration: InputDecoration(
+                              labelText: k == 'address' && _pin != null
+                                  ? 'Address label (optional)'
+                                  : _fields[k]!.$1,
+                              counterText: '',
+                              border: const OutlineInputBorder(),
+                              errorMaxLines: 3,
+                            ),
+                            onChanged: (_) => _markChanged(),
+                            validator: (value) {
+                              if (k == 'address' && _pin != null) {
+                                return ProfileAddress(
+                                          value ?? '',
+                                          _pin,
+                                        ).encode().length >
+                                        200
+                                    ? 'Use a shorter address label to include the pin.'
+                                    : null;
+                              }
+                              return navigationFieldError(k, value);
+                            },
+                          ),
+                        if (k == 'address') ...[
+                          if (_pin != null)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(
+                                Icons.location_on,
+                                color: _teal,
+                              ),
+                              title: const Text('Address pin'),
+                              subtitle: Text(ProfileAddress.coordinates(_pin!)),
+                              trailing: IconButton(
+                                tooltip: 'Remove pin',
+                                icon: const Icon(Icons.close),
+                                onPressed: _busy
+                                    ? null
+                                    : () => _changePin(null),
+                              ),
+                            ),
+                          const SizedBox(height: 6),
+                          OutlinedButton.icon(
+                            key: const ValueKey('pick-address'),
+                            onPressed: _busy ? null : _pickAddress,
+                            icon: const Icon(Icons.map_outlined),
+                            label: Text(
+                              _pin == null
+                                  ? 'Choose on map'
+                                  : 'Move pin on map',
                             ),
                           ),
+                          const Text(
+                            'Map tiles may reveal the area. The pin is saved only when you save this profile.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Color(0xff405f62),
+                            ),
+                          ),
+                        ],
                       ],
                       const SizedBox(height: 18),
                       Text(
@@ -446,18 +577,6 @@ class _NavigationProfilePageState extends State<NavigationProfilePage> {
                               : 'Save navigation profile',
                         ),
                       ),
-                      if (widget.forRoute)
-                        OutlinedButton(
-                          key: const ValueKey('use-navigation'),
-                          onPressed: !_busy && canUse
-                              ? () => Navigator.pop(context, _favorite ?? 0)
-                              : null,
-                          child: Text(
-                            _favorite == null
-                                ? 'Use my mobility profile'
-                                : 'Use profile and destination',
-                          ),
-                        ),
                       if (_saved)
                         TextButton(
                           onPressed: _busy ? null : _clear,

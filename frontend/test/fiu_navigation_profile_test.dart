@@ -1,4 +1,8 @@
 import 'dart:convert';
+import 'package:accessible_navigation/fiu_account/address_map.dart';
+import 'package:accessible_navigation/fiu_account/disability_choice.dart';
+import 'package:accessible_navigation/fiu_account/profile_picker.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 
 import 'package:accessible_navigation/fiu_account/auth_api.dart';
 import 'package:accessible_navigation/fiu_account/navigation_profile.dart';
@@ -66,47 +70,148 @@ void main() {
     );
   });
 
-  testWidgets(
-    'A saved destination is offered only after loading the signed-in profile',
-    (t) async {
-      t.view.devicePixelRatio = 1;
-      t.view.physicalSize = const Size(360, 740);
-      addTearDown(t.view.resetDevicePixelRatio);
-      addTearDown(t.view.resetPhysicalSize);
-      final api = AuthApi(MockClient((r) async => _json({'profile': _data})));
-      addTearDown(api.client.close);
-      int? choice;
-      await t.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (ctx) => Scaffold(
-              body: TextButton(
-                onPressed: () async {
-                  choice = await Navigator.of(ctx).push<int>(
-                    MaterialPageRoute<int>(
-                      builder: (_) => NavigationProfilePage(
-                        store: NavigationStore(api, _user),
-                        area: 1,
-                        places: () async => {8: 'West point'},
-                        forRoute: true,
-                        onExpired: () {},
-                      ),
-                    ),
-                  );
-                },
-                child: const Text('Open'),
+  testWidgets('One tap applies the named profile and its saved destination', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 740);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    RouteChoice? choice;
+    final api = AuthApi(
+      MockClient((r) async {
+        expect(r.url.queryParameters['summary'], 'true');
+        expect(r.headers['authorization'], 'Bearer demo');
+        return _json({
+          'profile': {'favorite_area_id': 1, 'favorite_node_id': 8},
+        });
+      }),
+    );
+    addTearDown(api.client.close);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                choice = await showProfilePicker(
+                  context: ctx,
+                  name: _user.name,
+                  preferred: _user.profile,
+                  places: const {8: 'West point'},
+                  readFavourite: () => NavigationStore(api, _user).favourite(1),
+                  onExpired: () {},
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _tap(t, find.text('Open'));
+    expect(find.text('West point'), findsOneWidget);
+    expect(find.textContaining(_user.name), findsOneWidget);
+    expect(find.byType(NavigationProfilePage), findsNothing);
+    expect(find.byType(TextFormField), findsNothing);
+    await _tap(t, _key('quick-wheelchair'));
+    expect(choice?.destination, 8);
+    expect(choice?.profile, 'wheelchair');
+    await _tap(t, find.text('Open'));
+    await _tap(t, _key('include-favourite'));
+    await _tap(t, _key('quick-crutches'));
+    expect(choice?.destination, isNull);
+    expect(choice?.profile, 'crutches');
+    expect(t.takeException(), isNull);
+  });
+
+  test('A favourite from a different campus cannot be applied', () async {
+    final api = AuthApi(MockClient((r) async => _json({'profile': _data})));
+    addTearDown(api.client.close);
+    await expectLater(
+      NavigationStore(api, _user).favourite(36),
+      throwsA(isA<AuthFailure>()),
+    );
+  });
+
+  test('Address pins round trip and existing text survives', () {
+    const plain = 'FIU Campus, Girne';
+    expect(ProfileAddress.parse(plain).encode(), plain);
+    const p = ProfileAddress(plain, LatLng(35.329921, 33.361406));
+    final read = ProfileAddress.parse(p.encode());
+    expect(read.label, plain);
+    expect(read.point?.latitude, closeTo(35.329921, 0.000001));
+    expect(read.point?.longitude, closeTo(33.361406, 0.000001));
+    expect(
+      ProfileAddress.parse(ProfileAddress('', read.point).encode()).label,
+      isEmpty,
+    );
+    expect(
+      ProfileAddress.parse('Old [pin: 95.000000, 0.000000]').point,
+      isNull,
+    );
+    expect(navigationFieldError('disability_type', ''), isNull);
+  });
+
+  testWidgets('Address map can return a tapped point without GPS or tiles', (
+    t,
+  ) async {
+    LatLng? result;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                result = await Navigator.of(ctx).push<LatLng>(
+                  MaterialPageRoute<LatLng>(
+                    builder: (_) => const AddressMapPage(showTiles: false),
+                  ),
+                );
+              },
+              child: const Text('Map'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _tap(t, find.text('Map'));
+    await t.tap(_key('address-map'));
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pumpAndSettle();
+    await _tap(t, _key('address-confirm'));
+    expect(result, isNotNull);
+    expect(result?.latitude, closeTo(35.329921, .001));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Existing custom disability can be kept, changed or cleared', (
+    t,
+  ) async {
+    var value = 'Previously saved text';
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: StatefulBuilder(
+              builder: (_, update) => DisabilityChoice(
+                value: value,
+                onChanged: (next) => update(() => value = next),
               ),
             ),
           ),
         ),
-      );
-      await _tap(t, find.text('Open'));
-      expect(find.text('West point'), findsWidgets);
-      await _tap(t, _key('use-navigation'));
-      expect(choice, 8);
-      expect(t.takeException(), isNull);
-    },
-  );
+      ),
+    );
+    expect(find.text(value), findsOneWidget);
+    await _tap(t, _key('nav-disability_type'));
+    await _tap(t, _key('disability-choice-Wheelchair user'));
+    expect(value, 'Wheelchair user');
+    await _tap(t, _key('nav-disability_type'));
+    await _tap(t, _key('disability-choice-'));
+    expect(value, isEmpty);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('Guest planner opens without a profile request', (t) async {
     var authCalls = 0;
@@ -174,7 +279,6 @@ void main() {
           store: NavigationStore(api, _user),
           area: 1,
           places: () async => {8: 'West point'},
-          forRoute: false,
           onExpired: () {},
         ),
       ),
@@ -183,7 +287,7 @@ void main() {
     await _tap(t, _key('save-navigation'));
     expect(writes, 0);
     for (final entry in _data.entries) {
-      if (entry.value is String) {
+      if (entry.value is String && entry.key != 'disability_type') {
         final field = _key('nav-${entry.key}');
         await t.ensureVisible(field);
         await t.enterText(field, entry.value as String);
@@ -192,6 +296,7 @@ void main() {
     }
     await _tap(t, _key('save-navigation'));
     expect(stored?['phone'], _data['phone']);
+    expect(stored?['disability_type'], '');
     expect(stored?.containsKey('user_id'), isFalse);
     expect(stored?['favorite_node_id'], isNull);
     await _tap(t, find.text('Remove navigation details'));
