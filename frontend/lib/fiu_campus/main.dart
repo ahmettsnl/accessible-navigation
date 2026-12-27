@@ -12,6 +12,7 @@ import '../fiu_pilot/campus_location.dart';
 import '../fiu_reports/public_api.dart';
 import '../fiu_reports/report_api.dart' show ReportError;
 import 'directions.dart';
+import 'route_watch.dart';
 import 'map_views.dart';
 import 'weather_panel.dart';
 import 'satellite_layer.dart';
@@ -51,6 +52,7 @@ class PilotPage extends StatefulWidget {
     super.key,
     this.transport,
     this.locationReader,
+    this.watchReadings,
     this.sharedMobility,
     this.onMobilityChanged,
     this.accountProfile,
@@ -62,6 +64,7 @@ class PilotPage extends StatefulWidget {
   });
   final http.Client? transport;
   final LocationReader? locationReader;
+  final Stream<CampusFix> Function()? watchReadings;
   final String? sharedMobility;
   final ValueChanged<String>? onMobilityChanged;
   final String? accountProfile;
@@ -609,6 +612,82 @@ class _PilotPageState extends State<PilotPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _checkRoute(Journey current) async {
+    final destination = end;
+    if (busy || destination == null || !identical(current, journey)) {
+      return;
+    }
+    final revision = routeRevision;
+    final session = sessionRevision;
+    final mobility = profile;
+    final filters = preferences;
+    bool valid() =>
+        mounted &&
+        !busy &&
+        revision == routeRevision &&
+        session == sessionRevision &&
+        destination == end &&
+        profile == mobility &&
+        filters == preferences &&
+        identical(journey, current);
+    final result = await Navigator.of(context).push<RouteUpdate>(
+      MaterialPageRoute<RouteUpdate>(
+        builder: (_) => RouteWatchPage(
+          route: current,
+          readings: widget.watchReadings,
+          destination: label(current.points.last),
+          profile: profiles[mobility] ?? mobility,
+          nearNetwork: (fix) => points.values.any(
+            (p) =>
+                fix.metresTo(p.position.latitude, p.position.longitude) <=
+                gpsLimitMetres,
+          ),
+          recalculate: (fix) async {
+            if (!valid()) {
+              throw const PilotError('Route changed. Return to the planner.');
+            }
+            final next = await api.routeFromFix(
+              points,
+              fix,
+              destination,
+              mobility,
+              preferences: filters,
+            );
+            if (!valid()) {
+              throw const PilotError('Route changed. Return to the planner.');
+            }
+            return (
+              journey: next.journey,
+              gap: next.gap,
+              accuracy: fix.accuracy,
+            );
+          },
+        ),
+      ),
+    );
+    if (result == null || !valid()) {
+      return;
+    }
+    setState(() {
+      _clearRoutes();
+      _forgetPosition();
+      error = null;
+      _gpsOrigin = false;
+      start = result.journey.points.first.id;
+      journey = result.journey;
+      gpsNote =
+          'Location accuracy: ±${result.accuracy.ceil()} m. '
+          'Route starts ${result.gap.toStringAsFixed(1)} m from the measured position. '
+          'This gap is not routed or verified.';
+    });
+    if (controllerReady) {
+      controller.fitCamera(fit(result.journey.points));
+    }
+    if (panelScroll.hasClients) {
+      panelScroll.jumpTo(0);
+    }
   }
 
   Future<void> locateAndRoute({bool originOnly = false}) async {
@@ -1956,6 +2035,16 @@ class _PilotPageState extends State<PilotPage> {
                           ),
                         ],
                       ),
+              ),
+            ),
+          if (result != null && result.points.length > 1)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: OutlinedButton.icon(
+                key: const ValueKey('routeWatch'),
+                onPressed: busy ? null : () => _checkRoute(result),
+                icon: const Icon(Icons.my_location),
+                label: const Text('Route check · GPS or demo'),
               ),
             ),
           if (result != null && gpsNote != null)
