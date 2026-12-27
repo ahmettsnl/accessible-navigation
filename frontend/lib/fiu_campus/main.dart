@@ -1,7 +1,10 @@
 import 'dart:async' show Timer;
+
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:flutter/foundation.dart' show mapEquals;
+
 import '../app_text.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
@@ -13,6 +16,7 @@ import '../fiu_reports/public_api.dart';
 import '../fiu_reports/report_api.dart' show ReportError;
 import 'directions.dart';
 import 'route_watch.dart';
+import 'assistance.dart';
 import 'map_views.dart';
 import 'weather_panel.dart';
 import 'satellite_layer.dart';
@@ -53,6 +57,7 @@ class PilotPage extends StatefulWidget {
     this.transport,
     this.locationReader,
     this.watchReadings,
+    this.readContact,
     this.sharedMobility,
     this.onMobilityChanged,
     this.accountProfile,
@@ -64,6 +69,7 @@ class PilotPage extends StatefulWidget {
   });
   final http.Client? transport;
   final LocationReader? locationReader;
+  final ContactReader? readContact;
   final Stream<CampusFix> Function()? watchReadings;
   final String? sharedMobility;
   final ValueChanged<String>? onMobilityChanged;
@@ -637,6 +643,7 @@ class _PilotPageState extends State<PilotPage> {
         builder: (_) => RouteWatchPage(
           route: current,
           readings: widget.watchReadings,
+          readContact: widget.readContact,
           destination: label(current.points.last),
           profile: profiles[mobility] ?? mobility,
           nearNetwork: (fix) => points.values.any(
@@ -2315,10 +2322,8 @@ class _PilotPageState extends State<PilotPage> {
       scrolledUnderElevation: 0,
       centerTitle: false,
       titleSpacing: 0,
-      leading: const Icon(
-        Icons.explore_rounded,
-        color: Color(0xFF8FE5C7),
-        size: 32,
+      leading: SosButton(
+        onPressed: () => openAssistance(context, widget.readContact),
       ),
       title: const Text(
         'FIU Campus',

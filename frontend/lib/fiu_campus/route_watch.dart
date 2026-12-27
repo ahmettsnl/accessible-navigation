@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../fiu_pilot/api.dart';
 import '../fiu_pilot/campus_location.dart';
 import 'route_distance.dart';
+import 'assistance.dart';
+import 'check_in.dart';
 
 const _teal = Color(0xff006d5f);
 const _ink = Color(0xff102e38);
@@ -56,8 +58,12 @@ class RouteWatchPage extends StatefulWidget {
     required this.nearNetwork,
     required this.recalculate,
     this.readings,
+    this.clock,
+    this.readContact,
   });
+  final DateTime Function()? clock;
   final Journey route;
+  final ContactReader? readContact;
   final String destination, profile;
   final bool Function(CampusFix) nearNetwork;
   final Future<RouteUpdate> Function(CampusFix) recalculate;
@@ -85,6 +91,27 @@ class _RouteWatchPageState extends State<RouteWatchPage>
   WatchStatus? status;
   String? message;
 
+  final stillness = StillnessWindow();
+  int intervalMinutes = 0;
+
+  void _sos() {
+    if (active) {
+      _stop('GPS stopped. Start again when ready.');
+    }
+    openAssistance(context, widget.readContact);
+  }
+
+  Future<void> _checkIn() async {
+    if (!mounted || !active || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    _stop('Check-in finished. Start tracking again when ready.');
+    final help = await showCheckIn(context);
+    if (mounted && help && ModalRoute.of(context)?.isCurrent == true) {
+      _sos();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -92,6 +119,7 @@ class _RouteWatchPageState extends State<RouteWatchPage>
   }
 
   void _cancel() {
+    stillness.reset();
     generation++;
     expiry?.cancel();
     timeout?.cancel();
@@ -112,14 +140,16 @@ class _RouteWatchPageState extends State<RouteWatchPage>
     });
   }
 
+  // The notification shade and permission dialogs can take focus while
+  // the route screen is still visible. Stop only when it leaves the screen.
+  bool _isBackground(AppLifecycleState? state) =>
+      state == AppLifecycleState.hidden ||
+      state == AppLifecycleState.paused ||
+      state == AppLifecycleState.detached;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // A permission dialog can make the app inactive during start-up.
-    if ((active || sending) &&
-        state != AppLifecycleState.resumed &&
-        (state != AppLifecycleState.inactive ||
-            subscription != null ||
-            sending)) {
+    if ((active || sending) && _isBackground(state)) {
       _stop('GPS stopped. Start again when ready.');
     }
   }
@@ -164,7 +194,7 @@ class _RouteWatchPageState extends State<RouteWatchPage>
         return;
       }
       final life = WidgetsBinding.instance.lifecycleState;
-      if (life != null && life != AppLifecycleState.resumed) {
+      if (_isBackground(life)) {
         _stop('GPS stopped. Start again when ready.');
         return;
       }
@@ -188,6 +218,7 @@ class _RouteWatchPageState extends State<RouteWatchPage>
   }
 
   void _uncertain() {
+    stillness.reset();
     signal.loseSignal();
     setState(() {
       dot = null;
@@ -197,7 +228,7 @@ class _RouteWatchPageState extends State<RouteWatchPage>
   }
 
   void _read(CampusFix reading, int id) {
-    final now = DateTime.now();
+    final now = widget.clock?.call() ?? DateTime.now();
     final stamp = reading.measuredAt;
     if (!reading.lat.isFinite ||
         !reading.lon.isFinite ||
@@ -216,6 +247,10 @@ class _RouteWatchPageState extends State<RouteWatchPage>
       now: now,
     );
     if (value == null) {
+      return;
+    }
+    if (stillness.observe(reading, now, Duration(minutes: intervalMinutes))) {
+      unawaited(_checkIn());
       return;
     }
     _armTimeout(id);
@@ -321,6 +356,7 @@ class _RouteWatchPageState extends State<RouteWatchPage>
           foregroundColor: Colors.white,
           title: const Text('Route check'),
           actions: [
+            if (sample == null && !sending) SosButton(onPressed: _sos),
             if (active)
               IconButton(
                 tooltip: 'Stop GPS',
@@ -447,6 +483,15 @@ class _RouteWatchPageState extends State<RouteWatchPage>
                           child: const Text('End demo'),
                         ),
                       ] else if (active) ...[
+                        if (intervalMinutes > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              stillness.hasSignal
+                                  ? 'Little movement · ${stillness.elapsed.inSeconds} / ${intervalMinutes * 60} s'
+                                  : 'Check-in waiting for fresh GPS (±12 m or better).',
+                            ),
+                          ),
                         if (away && nearby) ...[
                           const Text(
                             'Recalculating sends this GPS reading to the route server and stops tracking. Your destination and mobility settings stay the same.',
@@ -475,6 +520,11 @@ class _RouteWatchPageState extends State<RouteWatchPage>
                           onPressed: () => _sample(0),
                           icon: const Icon(Icons.play_arrow),
                           label: const Text('Try demo without GPS'),
+                        ),
+                        CheckInSettings(
+                          minutes: intervalMinutes,
+                          onChange: (value) =>
+                              setState(() => intervalMinutes = value),
                         ),
                       ],
                       for (final warning in widget.route.warnings)

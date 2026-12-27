@@ -1,6 +1,8 @@
 import '../app_text.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
+
 import '../fiu_campus/main.dart' as campus;
 import '../fiu_indoor/indoor.dart';
 import '../fiu_pilot/api.dart' show PilotApi, profiles;
@@ -13,6 +15,7 @@ import 'auth_api.dart';
 import '../fiu_campus/places.dart' show pointName;
 import 'navigation_profile.dart';
 import 'profile_picker.dart';
+import '../fiu_campus/assistance.dart' show HelpContact;
 
 void main() => runApp(
   MaterialApp(
@@ -78,6 +81,21 @@ class _AccountShellState extends State<AccountShell> {
   int? reportPoint;
   int selection = 0;
   late final pilot = PilotApi(client);
+
+  Future<HelpContact?> _contact() async {
+    final owner = session;
+    if (owner == null) {
+      return null;
+    }
+    final saved = await NavigationStore(api, owner).request();
+    if (!mounted || session?.token != owner.token || saved == null) {
+      return null;
+    }
+    return (
+      name: saved['emergency_name'] as String,
+      phone: saved['emergency_phone'] as String,
+    );
+  }
 
   Future<void> _navigationProfile() async {
     final user = session;
@@ -194,6 +212,7 @@ class _AccountShellState extends State<AccountShell> {
           removeBottom: index != 0,
           child: campus.PilotPage(
             onNavigationProfile: _pickProfile,
+            readContact: session == null ? null : _contact,
             sharedMobility: _mobility,
             onMobilityChanged: _shareMobility,
             transport: widget.mapClient,
