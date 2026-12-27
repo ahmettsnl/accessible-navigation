@@ -15,6 +15,8 @@ import 'auth_api.dart';
 import '../fiu_campus/places.dart' show pointName;
 import 'navigation_profile.dart';
 import 'profile_picker.dart';
+import 'dashboard.dart';
+import 'dashboard_api.dart';
 import '../fiu_campus/assistance.dart' show HelpContact;
 
 void main() => runApp(
@@ -81,6 +83,31 @@ class _AccountShellState extends State<AccountShell> {
   int? reportPoint;
   int selection = 0;
   late final pilot = PilotApi(client);
+
+  Future<void> _openDashboard() async {
+    final user = session;
+    if (user == null || user.role != 'Administrator') {
+      return;
+    }
+    final action = await Navigator.of(context).push<DashboardAction>(
+      MaterialPageRoute<DashboardAction>(
+        builder: (_) => DashboardPage(api: DashboardApi(pilot, user.token)),
+      ),
+    );
+    if (!mounted ||
+        session?.token != user.token ||
+        session?.role != 'Administrator') {
+      return;
+    }
+    if (action == DashboardAction.expired) {
+      expired();
+      return;
+    }
+    if (action == DashboardAction.review) {
+      reviewingReports = true;
+      navigate(3);
+    }
+  }
 
   Future<HelpContact?> _contact() async {
     final owner = session;
@@ -240,6 +267,9 @@ class _AccountShellState extends State<AccountShell> {
           context: context,
           removeBottom: index != 2,
           child: AccountPage(
+            onDashboard: session?.role == 'Administrator'
+                ? _openDashboard
+                : null,
             onNavigationProfile: () {
               _navigationProfile();
             },
