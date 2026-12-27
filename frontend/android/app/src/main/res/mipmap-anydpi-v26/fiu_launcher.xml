@@ -1,0 +1,4 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/fiu_launch_navy"/>
+    <foreground android:drawable="@drawable/fiu_compass"/>
+</adaptive-icon>

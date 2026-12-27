@@ -1,0 +1,6 @@
+<resources>
+    <color name="fiu_launch_navy">#102E38</color>
+    <style name="FiuLaunchTheme" parent="@style/LaunchTheme">
+        <item name="android:windowBackground">@drawable/fiu_splash</item>
+    </style>
+</resources>
