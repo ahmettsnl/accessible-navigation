@@ -1,6 +1,6 @@
-# FIU 44 – Campus terrain preview
+# FIU 44 – Terrain model notes
 
-Open **Campus → Explore terrain · Estimates**. Choose two pilot points, compare paths when available and swap the endpoints. The initial example runs from FIU front · west corner to Car park · west bend. Selecting new points here leaves the main planner untouched.
+EngelsizRota 48.1 removed the standalone terrain preview. These notes describe the original snapshot for reproducibility. Use the main planner to compare estimated routes. It checks current reports and preferences.
 
 ## What the numbers mean
 
@@ -23,7 +23,7 @@ Interpolate Z on the containing triangle in the 3D Road layer, avoiding roofs, d
 
 ## Reproduction
 
-Run the supplied installer with --check-model followed by the original 3DM path from the project root to recalculate all heights. This optional step uses numpy and rhino3dm in a separate Python environment. The app and normal installer require neither. Run flutter analyze and flutter test in the frontend folder. To check manually, inspect the shorter example path (94.72 m, +1.07 m, +1.12%), swap points, compare the other path, then return to the campus planner.
+Run the supplied installer with --check-model followed by the original 3DM path from the project root to recalculate all heights. This optional step uses numpy and rhino3dm in a separate Python environment. The app and normal installer require neither. Run flutter analyze and flutter test in the frontend folder.
 
 ## Credits
 
