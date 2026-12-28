@@ -16,6 +16,8 @@ import '../fiu_reports/public_api.dart';
 import '../fiu_reports/report_api.dart' show ReportError;
 import 'directions.dart';
 import 'route_watch.dart';
+import 'terrain_preview.dart';
+import 'estimate_panel.dart';
 import 'assistance.dart';
 import 'map_views.dart';
 import 'weather_panel.dart';
@@ -98,7 +100,9 @@ class _PilotPageState extends State<PilotPage> {
   int _legIndex = 0;
   set journey(Journey? value) {
     _journey = value;
-    _legs = value == null ? const [] : campusLegs(value);
+    _legs = value == null || _estimated.isNotEmpty
+        ? const []
+        : campusLegs(value);
     _legIndex = 0;
   }
 
@@ -194,6 +198,7 @@ class _PilotPageState extends State<PilotPage> {
   }
 
   List<RouteOption> choices = const [];
+  List<RouteEstimate> _estimated = const [];
   int routeRevision = 0;
   bool locating = false;
   // This is a choice, not a stored coordinate. Routing takes a fresh reading.
@@ -373,6 +378,7 @@ class _PilotPageState extends State<PilotPage> {
 
   void _clearRoutes() {
     routeRevision++;
+    _estimated = const [];
     journey = null;
     choices = const [];
   }
@@ -622,7 +628,10 @@ class _PilotPageState extends State<PilotPage> {
 
   Future<void> _checkRoute(Journey current) async {
     final destination = end;
-    if (busy || destination == null || !identical(current, journey)) {
+    if (_estimated.isNotEmpty ||
+        busy ||
+        destination == null ||
+        !identical(current, journey)) {
       return;
     }
     final revision = routeRevision;
@@ -904,7 +913,22 @@ class _PilotPageState extends State<PilotPage> {
     change(() => preferences = next);
   }
 
-  Future<void> calculate({bool compare = false}) async {
+  Future<void> _askEstimate() async {
+    final revision = routeRevision;
+    if (!await confirmEstimate(context, profile)) return;
+    if (!mounted ||
+        busy ||
+        revision != routeRevision ||
+        _gpsOrigin ||
+        gpsNote != null ||
+        _position != null ||
+        journey != null) {
+      return;
+    }
+    await calculate(estimate: true);
+  }
+
+  Future<void> calculate({bool compare = false, bool estimate = false}) async {
     if (busy || start == null || end == null || start == end) {
       return;
     }
@@ -919,6 +943,29 @@ class _PilotPageState extends State<PilotPage> {
     final revision = widget.reportRevision;
     final request = obstacleRequest;
     try {
+      if (estimate) {
+        final data = await api.estimates(
+          points,
+          start!,
+          end!,
+          requested,
+          preferences: preferences,
+        );
+        if (!mounted ||
+            token != routeRevision ||
+            session != sessionRevision ||
+            requested != profile ||
+            revision != widget.reportRevision ||
+            request != obstacleRequest) {
+          return;
+        }
+        setState(() {
+          _estimated = data;
+          journey = data.first.path;
+        });
+        controller.fitCamera(fit(data.first.path.points));
+        return;
+      }
       final results = compare
           ? await api.alternatives(
               points,
@@ -1166,7 +1213,7 @@ class _PilotPageState extends State<PilotPage> {
                   Polyline(
                     points: path,
                     strokeWidth: 6,
-                    color: blue,
+                    color: _estimated.isEmpty ? blue : const Color(0xff8c4c06),
                     borderStrokeWidth: 2,
                     borderColor: Colors.white,
                   ),
@@ -1828,7 +1875,9 @@ class _PilotPageState extends State<PilotPage> {
   }
 
   Widget _previewHeading(Journey result) {
-    final name = choices.isEmpty
+    final name = _estimated.isNotEmpty
+        ? 'Estimated route'
+        : choices.isEmpty
         ? 'Route preview'
         : choices
               .firstWhere(
@@ -1874,7 +1923,7 @@ class _PilotPageState extends State<PilotPage> {
           runSpacing: 4,
           children: [
             Text(
-              '${result.metres.toStringAsFixed(1)} m',
+              '${result.metres.toStringAsFixed(_estimated.isEmpty ? 1 : 2)} m',
               style: const TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.w800,
@@ -2001,6 +2050,14 @@ class _PilotPageState extends State<PilotPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _previewHeading(result),
+                          if (_estimated.isNotEmpty)
+                            const Text(
+                              'Access unverified · No GPS guidance',
+                              style: TextStyle(
+                                color: Color(0xffffdf9a),
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           for (final warning in result.warnings)
                             Padding(
                               padding: const EdgeInsets.only(top: 6),
@@ -2044,7 +2101,7 @@ class _PilotPageState extends State<PilotPage> {
                       ),
               ),
             ),
-          if (result != null && result.points.length > 1)
+          if (_estimated.isEmpty && result != null && result.points.length > 1)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: OutlinedButton.icon(
@@ -2065,10 +2122,40 @@ class _PilotPageState extends State<PilotPage> {
           if (result != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: comparePanel(result),
+              child: _estimated.isEmpty
+                  ? comparePanel(result)
+                  : EstimatePanel(
+                      options: _estimated,
+                      current: result,
+                      onChoose: (v) {
+                        if (busy || !_estimated.contains(v)) return;
+                        setState(() => journey = v.path);
+                        controller.fitCamera(fit(v.path.points));
+                      },
+                    ),
             ),
           if (result == null) ...[
             routeFields(),
+            if (isPilot &&
+                start != null &&
+                end != null &&
+                start != end &&
+                !_gpsOrigin &&
+                gpsNote == null &&
+                _position == null) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                key: const ValueKey('estimateRoute'),
+                onPressed: busy ? null : _askEstimate,
+                icon: const Icon(Icons.terrain_outlined),
+                label: const Text('Compare estimated routes'),
+              ),
+              const Text(
+                'Optional model preview · Access unverified',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Color(0xff794900)),
+              ),
+            ],
             const SizedBox(height: 10),
             if (!_gpsOrigin)
               OutlinedButton.icon(
@@ -2180,6 +2267,21 @@ class _PilotPageState extends State<PilotPage> {
               icon: const Icon(Icons.accessible),
               label: const Text('FIU building access · Not verified'),
               onPressed: () => showFiuAccess(context, profile: profile),
+            ),
+          if (isPilot && points.isNotEmpty)
+            TextButton.icon(
+              key: const ValueKey('terrainPreview'),
+              icon: const Icon(Icons.terrain),
+              label: const Text('Explore terrain · Estimates'),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => TerrainPreview(
+                    start: points[start],
+                    end: points[end],
+                    profile: profile,
+                  ),
+                ),
+              ),
             ),
           if (widget.showReports) ...[
             const SizedBox(height: 16),
@@ -2364,18 +2466,20 @@ class _PilotPageState extends State<PilotPage> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             color: const Color(0xFFFFF4DA),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(
+                const Icon(
                   Icons.info_outline_rounded,
                   color: Color(0xFF7D4F00),
                   size: 18,
                 ),
-                SizedBox(width: 8),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    AppText.campusWarning,
-                    style: TextStyle(
+                    _estimated.isNotEmpty
+                        ? 'Estimated route · Access unverified. Do not use for navigation.'
+                        : AppText.campusWarning,
+                    style: const TextStyle(
                       fontSize: 13,
                       height: 1.35,
                       color: Color(0xFF664000),

@@ -1,0 +1,21 @@
+snapshot_edge,from_id,from_label,to_id,to_label,length_m,model_start_m,model_end_m,model_change_m,net_grade_pct,under_30m,access_status
+1,1,Uğur Mumcu Blvd · west,12,FIU front · west corner,16.24,24.99,24.90,-0.09,-0.57,True,unverified
+2,12,FIU front · west corner,2,FIU west side · north,23.17,24.90,24.88,-0.02,-0.11,True,unverified
+3,2,FIU west side · north,3,FIU west side · middle,31.23,24.88,25.01,0.13,0.41,False,unverified
+4,3,FIU west side · middle,4,FIU west side · south,20.68,25.01,24.98,-0.02,-0.10,True,unverified
+5,4,FIU west side · south,5,West road · south end,21.47,24.98,25.12,0.14,0.65,True,unverified
+6,9,Car park · west bend,8,Car park · southwest corner,6.0,25.97,26.15,0.18,3.05,True,unverified
+7,8,Car park · southwest corner,7,Car park · south junction,18.31,26.15,26.59,0.44,2.39,True,unverified
+8,7,Car park · south junction,17,Car park · south bend west,2.01,26.59,26.62,0.03,1.63,True,unverified
+9,17,Car park · south bend west,19,Car park · south bend middle,1.85,26.62,26.63,0.01,0.45,True,unverified
+10,19,Car park · south bend middle,18,Car park · south bend east,1.43,26.63,26.60,-0.02,-1.58,True,unverified
+11,18,Car park · south bend east,20,Car park · east bend,1.8,26.60,26.56,-0.04,-2.49,True,unverified
+12,16,Car park · northeast corner,6,Uğur Mumcu Blvd · east,18.56,25.96,25.97,0.01,0.06,True,unverified
+13,10,Car park · northwest corner,9,Car park · west bend,36.14,25.67,25.97,0.30,0.82,False,unverified
+14,12,FIU front · west corner,11,FIU front · centre,27.33,24.90,25.03,0.13,0.47,True,unverified
+15,11,FIU front · centre,10,Car park · northwest corner,31.25,25.03,25.67,0.64,2.05,False,unverified
+16,20,Car park · east bend,16,Car park · northeast corner,38.58,26.56,25.96,-0.60,-1.56,False,unverified
+17,7,Car park · south junction,15,East road · parking bend,14.16,26.59,26.91,0.32,2.28,True,unverified
+18,15,East road · parking bend,14,East road · middle,5.15,26.91,26.94,0.04,0.69,True,unverified
+19,14,East road · middle,13,East road · south end,29.01,26.94,27.54,0.60,2.06,True,unverified
+20,10,Car park · northwest corner,16,Car park · northeast corner,24.38,25.67,25.96,0.29,1.17,True,unverified
