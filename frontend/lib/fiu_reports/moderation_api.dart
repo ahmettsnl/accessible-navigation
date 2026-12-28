@@ -1,13 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
+
 import '../fiu_pilot/api.dart';
 import 'report_api.dart';
+import 'report_impact.dart';
 
 class ReviewItem {
   final Report report;
   final int area;
-  const ReviewItem(this.report, this.area);
+  final ReportImpact? impact;
+  const ReviewItem(this.report, this.area, [this.impact]);
+  bool get markedTest =>
+      report.description.trimLeft().toUpperCase().startsWith('DEMO TEST -');
 
   factory ReviewItem.read(dynamic data) {
     final report = Report.read(data);
@@ -15,12 +21,12 @@ class ReviewItem {
     if (area is! int) {
       throw const ReportError('Missing report area.');
     }
-    return ReviewItem(report, area);
+    return ReviewItem(report, area, ReportImpact.read(data['routing_impact']));
   }
 
   List<String> get actions => switch (report.status) {
     'pending' => [
-      if (report.edge != null && report.edge! > 0) 'approved',
+      if (!markedTest && report.edge != null && report.edge! > 0) 'approved',
       'rejected',
     ],
     'approved' => ['resolved'],
@@ -71,6 +77,11 @@ class ModerationApi {
     if (response.statusCode == 403) {
       throw const ReportError('Administrator permission is required.');
     }
+    if (response.statusCode == 409) {
+      throw const ReportError(
+        'The report status changed. Refresh before reviewing it.',
+      );
+    }
     if (response.statusCode == 429) {
       throw const ReportError('Too many requests. Try again later.');
     }
@@ -109,8 +120,15 @@ class ModerationApi {
     return items;
   }
 
-  Future<ReviewItem> review(ReviewItem item, String status, String note) async {
-    if (item.area != pilot.area ||
+  Future<ReviewItem> review(
+    ReviewItem item,
+    String status,
+    String note, {
+    ReportImpact? impact,
+  }) async {
+    if ((impact != null &&
+            (status != 'approved' || !impact.allowed(item.report.type))) ||
+        item.area != pilot.area ||
         !item.actions.contains(status) ||
         note.trim().length < 5 ||
         note.trim().length > 500) {
@@ -125,12 +143,15 @@ class ModerationApi {
         patch: {
           'status': status,
           if (status == 'approved') 'edge_id': item.report.edge,
+          if (impact != null) 'routing_impact': impact.toJson(),
           'review_note': note.trim(),
         },
       ),
     );
     if (result.report.id != id ||
         result.area != item.area ||
+        (status == 'approved' && result.report.edge != item.report.edge) ||
+        (impact != null && !impact.matches(result.impact)) ||
         result.report.status != status) {
       throw const ReportError(
         'Unexpected review response. Refresh before trying again.',
