@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+
 import '../fiu_pilot/api.dart';
 import 'report_api.dart';
+import 'report_impact.dart';
 
 class PublicObstacle {
   final int id;
@@ -84,15 +87,9 @@ class PublicReportsApi {
         positions[edge] = position;
       }
       final raw = row['routing_impact'];
-      final String impact = raw is Map
-          ? switch (raw['impact_type']) {
-              'full_block' => 'Blocked connection',
-              'profile_block' => 'Blocked for selected mobility profiles',
-              'cost_penalty' =>
-                'Increased route cost for selected mobility profiles',
-              _ => 'Routing impact evaluated by the server',
-            }
-          : 'Routing impact evaluated by the server';
+      final impact =
+          ReportImpact.read(raw)?.summary ??
+          'Routing impact evaluated by the server';
       result[id] = PublicObstacle(
         id,
         edge,

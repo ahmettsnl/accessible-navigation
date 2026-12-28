@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../fiu_reports/report_demo.dart';
 import 'dashboard_api.dart';
 
 const _ink = Color(0xff102e38);
@@ -185,6 +186,21 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
             icon: const Icon(Icons.fact_check_outlined),
             label: const Text('Review reports'),
+          ),
+          const SizedBox(height: 6),
+          TextButton.icon(
+            key: const ValueKey('openReportDemo'),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xffb0f1e4),
+              minimumSize: const Size(48, 48),
+            ),
+            icon: const Icon(Icons.play_circle_outline),
+            label: const Text('Try report demo'),
+            onPressed: fetchingUsers
+                ? null
+                : () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(builder: (_) => const ReportDemo()),
+                  ),
           ),
         ],
       ),

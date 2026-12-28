@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'moderation_api.dart';
 import 'report_api.dart';
+import 'review_dialog.dart';
 
 const _ink = Color(0xFF102E38);
 
@@ -64,67 +66,11 @@ class _ModerationPageState extends State<ModerationPage> {
     }
   }
 
-  String verb(String status) =>
-      const {
-        'approved': 'Approve',
-        'rejected': 'Reject',
-        'resolved': 'Resolve',
-      }[status] ??
-      status;
-
   Future<void> confirm(ReviewItem item, String status) async {
     if (busy) {
       return;
     }
-    var note = '';
-    final accepted = await showDialog<String>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) => AlertDialog(
-          title: Text('${verb(status)} report #${item.report.id}?'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  status == 'approved'
-                      ? 'Approve only after checking the obstacle and affected segment. It will become public and may change routes.'
-                      : status == 'resolved'
-                      ? 'Confirm that the obstacle has been removed. Its active routing effect will end.'
-                      : 'Reject an inaccurate or unverified report. It will remain private.',
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  minLines: 2,
-                  maxLines: 4,
-                  maxLength: 500,
-                  autofocus: true,
-                  onChanged: (v) => update(() => note = v),
-                  decoration: const InputDecoration(
-                    labelText: 'Review note',
-                    hintText:
-                        'Reason for this decision (at least 5 characters)',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: note.trim().length < 5
-                  ? null
-                  : () => Navigator.pop(ctx, note.trim()),
-              child: Text(verb(status)),
-            ),
-          ],
-        ),
-      ),
-    );
+    final accepted = await askReview(context, item.report, status);
     if (!mounted || accepted == null || busy) {
       return;
     }
@@ -133,7 +79,12 @@ class _ModerationPageState extends State<ModerationPage> {
       error = notice = null;
     });
     try {
-      final updated = await widget.api.review(item, status, accepted);
+      final updated = await widget.api.review(
+        item,
+        status,
+        accepted.note,
+        impact: accepted.impact,
+      );
       if (!mounted) {
         return;
       }
@@ -149,6 +100,8 @@ class _ModerationPageState extends State<ModerationPage> {
       }
     }
   }
+
+  String verb(String status) => reviewVerb(status);
 
   Widget card(ReviewItem item) {
     final r = item.report;
@@ -193,6 +146,15 @@ class _ModerationPageState extends State<ModerationPage> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 child: Text(r.description),
+              ),
+            if (r.status == 'approved' && item.impact != null)
+              Text(
+                item.impact!.summary,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            if (r.status == 'pending' && item.markedTest)
+              const Text(
+                'Marked as a test. Reject it to keep it private. Use Report demo to practice approvals.',
               ),
             if (r.status == 'pending' && r.edge == null)
               const Text(
@@ -279,6 +241,8 @@ class _ModerationPageState extends State<ModerationPage> {
                         'active': 'Active',
                         'pending': 'Pending',
                         'approved': 'Approved',
+                        'resolved': 'Resolved',
+                        'rejected': 'Rejected',
                         'all': 'All',
                       }.entries)
                         ChoiceChip(
