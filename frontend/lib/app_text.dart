@@ -1,5 +1,6 @@
 // Shared English interface labels and plan names.
 abstract final class AppText {
+  static const appName = 'EngelsizRota';
   static const campus = 'Campus';
   static const indoors = 'Indoors';
   static const account = 'Account';

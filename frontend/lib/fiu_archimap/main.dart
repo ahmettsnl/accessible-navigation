@@ -15,7 +15,7 @@ const blue = Color(0xFF284AC1);
 void main() => runApp(
   MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'FIU Campus Routes',
+    title: AppText.appName,
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: teal, primary: teal),
       scaffoldBackgroundColor: Colors.white,
@@ -547,7 +547,7 @@ class _PilotPageState extends State<PilotPage> {
     appBar: AppBar(
       backgroundColor: navy,
       foregroundColor: Colors.white,
-      title: const Text('FIU Campus Routes', style: TextStyle(fontSize: 18)),
+      title: const Text(AppText.appName, style: TextStyle(fontSize: 18)),
       actions: [
         IconButton(
           tooltip: 'Refresh data',
