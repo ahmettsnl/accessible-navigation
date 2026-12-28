@@ -6,6 +6,8 @@ import 'package:latlong2/latlong.dart';
 import 'campus_location.dart';
 import 'route_preferences.dart';
 
+part 'estimates.dart';
+
 const profiles = {
   'standard': 'Standard',
   'wheelchair': 'Wheelchair',
@@ -129,6 +131,16 @@ class PilotApi {
       data = jsonDecode(utf8.decode(response.bodyBytes));
     } on FormatException {
       throw PilotError('Invalid JSON response (HTTP ${response.statusCode}).');
+    }
+    if (path == '/routes/estimated' && response.statusCode == 404) {
+      final detail = data is Map ? data['detail'] : null;
+      throw PilotError(switch (detail) {
+        'No estimated route' =>
+          'No estimated path matches the available data, closures and filters.',
+        'Outside FIU terrain coverage' =>
+          'These points are outside the current FIU model. Refresh the map.',
+        _ => 'Estimates are unavailable on this server. Check the API version.',
+      });
     }
     if (path == '/navigation/calculate-route' &&
         response.statusCode == 404 &&
