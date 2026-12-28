@@ -167,3 +167,53 @@ class EstimateTests(TestCase):
                         edge_type="walkway",is_bidirectional=True))
             db.commit()
         self.fetch(status=404)
+
+    # FIU 46. The strict endpoint can explain a failure but never return a preview.
+    def strict46(self, *, path="calculate", profile="wheelchair", a=10, b=19, **extra):
+        return self.client.post("/routes/" + path, json=dict(
+            start_node_id=a+100, end_node_id=b+100, profile=profile, **extra))
+
+    def test_46_no_estimate_computed_or_sent_before_consent(self):
+        with patch("app.services.estimated_route._score", side_effect=AssertionError):
+            for profile in ("wheelchair", "crutches", "limited_mobility"):
+                res = self.strict46(profile=profile)
+                self.assertEqual(res.status_code, 404)
+                self.assertEqual(res.json(), {"detail": "No suitable route found",
+                                               "reason": "incomplete_access_data"})
+        self.assertNotIn("reason", self.strict46(path="alternatives").json())
+        normal = self.strict46(profile="standard")
+        self.assertEqual(normal.status_code, 200)
+        self.assertEqual(normal.json()["total_distance"], 64.31)
+        self.assertNotIn("reason", normal.json())
+
+    def test_46_known_conflicts_and_explicit_filters_do_not_offer(self):
+        for prefs in (dict(min_width=0.8), dict(max_slope=0.1)):
+            self.assertNotIn("reason", self.strict46(preferences=prefs).json())
+        for changes in (dict(wheelchair_accessible=False), dict(wheelchair_accessible=None,
+                        edge_type="stairs"), dict(edge_type="walkway", width=0.4)):
+            self.modify(Edge, 214, **changes)
+            self.assertEqual(self.strict46(a=12, b=9).json(), {"detail": "No suitable route found"})
+
+    def test_46_closures_respected_when_asking_and_after_consent(self):
+        self.report(13,dict(impact_type="profile_block",affected_profiles=["wheelchair"]))
+        self.assertEqual(self.strict46().json()["reason"], "incomplete_access_data")
+        self.report(20)
+        self.assertEqual(self.strict46().json(), {"detail": "No suitable route found"})
+        self.fetch(10, 19, status=404)
+        self.assertEqual(self.strict46(profile="crutches").json()["reason"], "incomplete_access_data")
+
+    def test_46_model_mismatch_and_one_way(self):
+        self.modify(Edge,214,is_bidirectional=False)
+        self.assertNotIn("reason", self.strict46(a=9,b=12).json())
+        self.assertEqual(self.strict46(a=12,b=9).json()["reason"], "incomplete_access_data")
+        self.modify(Node,112,latitude=0.0)
+        self.assertEqual(self.strict46(a=12,b=9).json(), {"detail": "No suitable route found"})
+        self.assertEqual(self.strict46(a=500).json()["detail"], "Start node not found")
+
+    def test_46_measurements_restore_normal_route(self):
+        for i in (220,216,211,210):
+            self.modify(Edge, i, width=1.5, slope=2, wheelchair_accessible=True)
+        res = self.strict46()
+        self.assertEqual(res.status_code,200)
+        self.assertEqual(res.json()["total_distance"],66.19)
+        self.assertNotIn("reason", res.json())

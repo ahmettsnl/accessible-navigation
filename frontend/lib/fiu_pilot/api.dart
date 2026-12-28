@@ -22,6 +22,13 @@ class PilotError implements Exception {
   String toString() => message;
 }
 
+class IncompleteAccessData extends PilotError {
+  const IncompleteAccessData()
+    : super(
+        'Accessibility data is incomplete for this route. You can change the points or compare estimates.',
+      );
+}
+
 class StopPoint {
   final int id;
   final String name;
@@ -160,6 +167,10 @@ class PilotApi {
         body != null &&
         data is Map &&
         data['detail'] == 'No suitable route found') {
+      if (path == '/routes/calculate' &&
+          data['reason'] == 'incomplete_access_data') {
+        throw const IncompleteAccessData();
+      }
       if (body.containsKey('preferences')) {
         throw const PilotError(
           'No suitable route found for this profile and these preferences. Path data may be incomplete.',
