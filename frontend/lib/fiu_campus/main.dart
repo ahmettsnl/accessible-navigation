@@ -16,7 +16,6 @@ import '../fiu_reports/public_api.dart';
 import '../fiu_reports/report_api.dart' show ReportError;
 import 'directions.dart';
 import 'route_watch.dart';
-import 'terrain_preview.dart';
 import 'estimate_panel.dart';
 import 'assistance.dart';
 import 'map_views.dart';
@@ -36,7 +35,7 @@ const blue = Color(0xFF304FC7);
 void main() => runApp(
   MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'FIU Campus Routes',
+    title: AppText.appName,
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: teal, primary: teal),
       scaffoldBackgroundColor: Colors.white,
@@ -2286,21 +2285,6 @@ class _PilotPageState extends State<PilotPage> {
               icon: const Icon(Icons.alt_route),
               label: const Text('Compare estimated routes'),
             ),
-          if (isPilot && points.isNotEmpty)
-            TextButton.icon(
-              key: const ValueKey('terrainPreview'),
-              icon: const Icon(Icons.terrain),
-              label: const Text('Explore terrain · Estimates'),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => TerrainPreview(
-                    start: points[start],
-                    end: points[end],
-                    profile: profile,
-                  ),
-                ),
-              ),
-            ),
           if (widget.showReports) ...[
             const SizedBox(height: 16),
             Row(
@@ -2445,14 +2429,17 @@ class _PilotPageState extends State<PilotPage> {
       leading: SosButton(
         onPressed: () => openAssistance(context, widget.readContact),
       ),
-      title: const Text(
-        'FIU Campus',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 20,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -0.5,
+      title: const FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          AppText.appName,
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.5,
+          ),
         ),
       ),
       actions: [

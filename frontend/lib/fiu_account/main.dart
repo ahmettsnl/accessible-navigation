@@ -21,7 +21,7 @@ import '../fiu_campus/assistance.dart' show HelpContact;
 
 void main() => runApp(
   MaterialApp(
-    title: 'FIU Campus',
+    title: AppText.appName,
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(

@@ -6,7 +6,7 @@ import 'indoor.dart';
 void main() => runApp(
   MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'FIU Campus',
+    title: AppText.appName,
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(
         seedColor: campus.teal,

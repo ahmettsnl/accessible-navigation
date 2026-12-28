@@ -8,44 +8,134 @@ Future<bool> confirmEstimate(
 }) async =>
     await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        title: Text(
-          afterMissingData
-              ? 'Accessibility data is incomplete'
-              : 'Compare estimated routes?',
-        ),
-        content: afterMissingData
-            ? Text(
-                'We could not confirm a route for ${profiles[profile]} with your settings. '
-                'Would you like to compare estimated routes?\n\n'
-                'The model may miss kerbs, ramps or steep sections. Path width and wheelchair access may be unknown. '
-                'We check approved closures again when you request an estimate.\n\n'
-                'For planning only. Do not use for navigation. No GPS guidance.',
-              )
-            : Text(
-                '${profiles[profile]} · For planning only.\n\n'
-                'This comparison can include paths with unknown clear width or wheelchair access. '
-                'The terrain model may miss kerbs, ramps and short steep sections. '
-                'Approved closures are checked when you request it.\n\n'
-                'Do not use this estimate for navigation. GPS tracking is unavailable.',
-              ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+      builder: (ctx) {
+        final label = profiles[profile] ?? profile;
+        final stack =
+            MediaQuery.sizeOf(ctx).width < 480 ||
+            MediaQuery.textScalerOf(ctx).scale(14) > 17;
+        final cancel = TextButton(
+          style: TextButton.styleFrom(minimumSize: const Size(88, 48)),
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel'),
+        );
+        final accept = FilledButton(
+          key: const ValueKey('confirmEstimate'),
+          style: FilledButton.styleFrom(minimumSize: const Size(88, 48)),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(
+            afterMissingData ? 'Show estimated routes' : 'Show estimates',
+            textAlign: TextAlign.center,
           ),
-          FilledButton(
-            key: const ValueKey('confirmEstimate'),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              afterMissingData ? 'Show estimated routes' : 'Show estimates',
+        );
+        return Dialog(
+          backgroundColor: Colors.white,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 16,
+          ),
+          constraints: const BoxConstraints(maxWidth: 504),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: SingleChildScrollView(
+            key: const ValueKey('estimateConsentBody'),
+            padding: EdgeInsets.all(stack ? 18 : 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.terrain_outlined, color: _estimateTeal),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: const TextStyle(
+                          color: _estimateTeal,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Semantics(
+                  header: true,
+                  namesRoute: true,
+                  child: Text(
+                    afterMissingData
+                        ? 'Accessibility data is incomplete'
+                        : 'Compare estimated routes?',
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: _estimateInk,
+                      height: 1.2,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (afterMissingData) ...[
+                  const Text(
+                    'We could not confirm a route with your settings. Would you like to compare estimates?',
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                const Text(
+                  'Path width and wheelchair access may be unknown. The model can miss kerbs, ramps and steep sections. We check approved closures when you request an estimate.',
+                ),
+                const SizedBox(height: 16),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xfffff4da),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text(
+                      'For planning only. Do not use for navigation. No GPS guidance.',
+                      style: TextStyle(
+                        color: Color(0xff674300),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                if (stack) ...[
+                  accept,
+                  const SizedBox(height: 4),
+                  cancel,
+                ] else
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [cancel, accept],
+                  ),
+              ],
             ),
           ),
-        ],
-      ),
+        );
+      },
     ) ??
     false;
+
+const _estimateInk = Color(0xff102e38);
+const _estimateTeal = Color(0xff006d5f);
+
+String? _comparePaths(List<RouteEstimate> paths) {
+  final best = paths.first;
+  final shortest = paths.where((p) => p.kind == 'shortest').firstOrNull;
+  if (shortest == null) return null;
+  final distance = best.path.metres - shortest.path.metres;
+  final savings = shortest.score - best.score;
+  if (distance < 0.01 || savings < 0.01) return null;
+  return 'The lowest-score path is ${distance.toStringAsFixed(2)} m longer '
+      'than the shortest path. Its score is ${savings.toStringAsFixed(2)} points lower for this profile.';
+}
 
 class EstimatePanel extends StatelessWidget {
   const EstimatePanel({
@@ -62,8 +152,9 @@ class EstimatePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final chosen = options.firstWhere((v) => identical(v.path, current));
     final text = Theme.of(context).textTheme;
-    const ink = Color(0xff102e38);
-    const teal = Color(0xff006d5f);
+    const ink = _estimateInk;
+    const teal = _estimateTeal;
+    final comparison = _comparePaths(options);
     String fmt(double v) => v.toStringAsFixed(2);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -73,7 +164,8 @@ class EstimatePanel extends StatelessWidget {
         Text(
           options.length == 1
               ? 'One path matches the available data and filters.'
-              : 'The lowest score comes first. Select a path to see it on the map.',
+              : comparison ??
+                    'The lowest score comes first. Select a path to see it on the map.',
         ),
         const SizedBox(height: 10),
         for (final v in options)
@@ -124,8 +216,10 @@ class EstimatePanel extends StatelessWidget {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Score ${fmt(v.score)} · Highest section average ${fmt(v.peak)}%',
+                          'Score ${fmt(v.score)}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
+                        Text('Highest section average ${fmt(v.peak)}%'),
                         if (v.reportCost > 0)
                           const Text('Approved report affects this path.'),
                       ],
