@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../adaptive_panels.dart';
 import '../fiu_pilot/api.dart' show profiles;
 import 'report_api.dart' show Report;
 import 'report_impact.dart';
@@ -67,19 +68,6 @@ class _ReportDemoState extends State<ReportDemo> {
     });
   }
 
-  Widget section(List<Widget> children) => Container(
-    margin: const EdgeInsets.only(bottom: 14),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(20),
-    ),
-    padding: const EdgeInsets.all(16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: children,
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final path = samplePath(effect, profile);
@@ -117,130 +105,205 @@ class _ReportDemoState extends State<ReportDemo> {
           padding: const EdgeInsets.all(14),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
+              constraints: const BoxConstraints(maxWidth: 1140),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'DEMO · Fictional paths and reports',
-                    style: TextStyle(color: _teal, fontWeight: FontWeight.bold),
-                  ),
-                  const Text(
-                    'No live changes. Closing this screen clears the sample.',
-                    style: TextStyle(color: _muted),
-                  ),
-                  _gap,
-                  section([
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(label, style: _title),
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: _ink,
+                      borderRadius: BorderRadius.circular(18),
                     ),
-                    Text(message, style: const TextStyle(color: _muted)),
-                    _gap,
-                    if (status != null)
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(5),
-                        child: LinearProgressIndicator(
-                          value: pending ? 0 : 1,
-                          minHeight: 8,
-                          backgroundColor: const Color(0xffb87310),
-                          color: _teal,
-                          semanticsLabel: 'Sample reports reviewed',
-                        ),
-                      ),
-                    _gap,
-                    const Text(
-                      'Temporary barrier on the direct path from A to B.',
-                    ),
-                    if (effect != null)
-                      Text(
-                        effect!.summary,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    _gap,
-                    if (status == null)
-                      FilledButton.icon(
-                        icon: const Icon(Icons.flag_outlined),
-                        onPressed: () => setState(() {
-                          status = 'pending';
-                        }),
-                        label: const Text('Submit sample report'),
-                      )
-                    else if (pending)
-                      Wrap(
-                        spacing: 10,
-                        children: [
-                          FilledButton(
-                            onPressed: () => decide('approved'),
-                            child: const Text('Approve'),
-                          ),
-                          OutlinedButton(
-                            onPressed: () => decide('rejected'),
-                            child: const Text('Reject'),
-                          ),
-                        ],
-                      )
-                    else if (status == 'approved')
-                      OutlinedButton(
-                        onPressed: () => decide('resolved'),
-                        child: const Text('Resolve'),
-                      )
-                    else
-                      OutlinedButton(
-                        onPressed: reset,
-                        child: const Text('Start over'),
-                      ),
-                  ]),
-                  section([
-                    const Text('Compare routes', style: _title),
-                    Wrap(
-                      spacing: 8,
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        for (final p in profiles.entries)
-                          ChoiceChip(
-                            key: ValueKey('demo-${p.key}'),
-                            label: Text(p.value),
-                            selected: profile == p.key,
-                            onSelected: (_) => setState(() {
-                              profile = p.key;
+                        Text(
+                          'DEMO · Fictional paths and reports',
+                          style: TextStyle(
+                            color: Color(0xff96eadc),
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'No live changes. Closing this screen clears the sample.',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  AdaptivePanels(
+                    firstShare: .39,
+                    first: DetailPanel(
+                      children: [
+                        const PanelTitle(Icons.flag_outlined, 'Sample report'),
+                        const Divider(height: 30),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(label, style: _title),
+                        ),
+                        Text(message, style: const TextStyle(color: _muted)),
+                        if (status != null) _gap,
+                        if (status != null)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(5),
+                            child: LinearProgressIndicator(
+                              value: pending ? 0 : 1,
+                              minHeight: 8,
+                              backgroundColor: const Color(0xffb87310),
+                              color: _teal,
+                              semanticsLabel: 'Sample reports reviewed',
+                            ),
+                          ),
+                        _gap,
+                        const Text(
+                          'Temporary barrier on the direct path from A to B.',
+                        ),
+                        if (effect != null) const SizedBox(height: 6),
+                        if (effect != null)
+                          Text(
+                            effect!.summary,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        _gap,
+                        if (status == null)
+                          FilledButton.icon(
+                            style: panelActionStyle,
+                            icon: const Icon(Icons.flag_outlined),
+                            onPressed: () => setState(() {
+                              status = 'pending';
                             }),
+                            label: const Text('Submit sample report'),
+                          )
+                        else if (pending)
+                          Wrap(
+                            spacing: 10,
+                            children: [
+                              FilledButton(
+                                style: panelActionStyle,
+                                onPressed: () => decide('approved'),
+                                child: const Text('Approve'),
+                              ),
+                              OutlinedButton(
+                                style: panelActionStyle,
+                                onPressed: () => decide('rejected'),
+                                child: const Text('Reject'),
+                              ),
+                            ],
+                          )
+                        else if (status == 'approved')
+                          OutlinedButton(
+                            style: panelActionStyle,
+                            onPressed: () => decide('resolved'),
+                            child: const Text('Resolve'),
+                          )
+                        else
+                          OutlinedButton(
+                            style: panelActionStyle,
+                            onPressed: reset,
+                            child: const Text('Start over'),
                           ),
                       ],
                     ),
-                    _gap,
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        "${profiles[profile]} · ${path.detour ? 'Detour' : 'Direct path'}",
-                        style: const TextStyle(
-                          color: _teal,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
+                    second: DetailPanel(
+                      children: [
+                        const PanelTitle(Icons.alt_route, 'Compare routes'),
+                        _gap,
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            for (final p in profiles.entries)
+                              ChoiceChip(
+                                key: ValueKey('demo-${p.key}'),
+                                label: Text(p.value),
+                                selected: profile == p.key,
+                                onSelected: (_) => setState(() {
+                                  profile = p.key;
+                                }),
+                              ),
+                          ],
                         ),
-                      ),
-                    ),
-                    SizedBox(
-                      height: 136,
-                      child: ExcludeSemantics(
-                        child: CustomPaint(
-                          painter: _RouteSketch(
-                            path.detour,
-                            path.direct == null,
+                        _gap,
+                        Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xffeff8f6),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  "${profiles[profile]} · ${path.detour ? 'Detour' : 'Direct path'}",
+                                  style: const TextStyle(
+                                    color: _teal,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(
+                                height: 136,
+                                child: ExcludeSemantics(
+                                  child: CustomPaint(
+                                    painter: _RouteSketch(
+                                      path.detour,
+                                      path.direct == null,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                "Direct path: ${path.direct == null ? 'blocked' : path.direct!.round()} · Detour: 70",
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: _ink,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
+                        _gap,
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            path.direct == null
+                                ? 'The direct path is blocked for this profile. The detour is open.'
+                                : path.detour
+                                ? 'The detour costs less than the direct path for this profile.'
+                                : path.direct == 70
+                                ? 'Both paths cost the same. The direct path wins the tie.'
+                                : 'The direct path costs less for this profile.',
+                            style: const TextStyle(
+                              color: _ink,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'These costs are examples. They do not measure distance.',
+                          style: TextStyle(color: _muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Center(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.standard,
+                        minimumSize: const Size(200, 46),
                       ),
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('End demo'),
                     ),
-                    Text(
-                      "Direct path: ${path.direct == null ? 'blocked' : path.direct!.round()} · Detour: 70",
-                    ),
-                    const Text(
-                      'The lower cost wins. Values are example costs, not distances.',
-                      style: TextStyle(color: _muted),
-                    ),
-                  ]),
-                  OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('End demo'),
                   ),
                 ],
               ),

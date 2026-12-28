@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../adaptive_panels.dart';
 import '../fiu_pilot/api.dart' show profiles;
 import 'auth_api.dart';
 import 'address_map.dart';
@@ -337,10 +338,90 @@ class _NavigationProfilePageState extends State<NavigationProfilePage> {
     }
   }
 
+  List<Widget> _fieldsFor({required bool emergency}) => [
+    for (final k in _fields.keys.where(
+      (key) => key.startsWith('emergency_') == emergency,
+    )) ...[
+      const SizedBox(height: 16),
+      if (k == 'disability_type')
+        DisabilityChoice(
+          value: _inputs[k]!.text,
+          onChanged: _busy
+              ? null
+              : (value) {
+                  setState(() {
+                    _inputs[k]!.text = value;
+                    _dirty = true;
+                    _error = null;
+                  });
+                },
+        )
+      else
+        TextFormField(
+          key: ValueKey('nav-$k'),
+          controller: _inputs[k],
+          enabled: !_busy,
+          maxLength: _fields[k]!.$2,
+          keyboardType: k.endsWith('phone')
+              ? TextInputType.phone
+              : TextInputType.text,
+          textInputAction: k == 'emergency_phone'
+              ? TextInputAction.done
+              : TextInputAction.next,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: k == 'address' && _pin != null
+                ? 'Address label (optional)'
+                : _fields[k]!.$1,
+            counterText: '',
+            border: const OutlineInputBorder(),
+            errorMaxLines: 3,
+          ),
+          onChanged: (_) => _markChanged(),
+          validator: (value) {
+            if (k == 'address' && _pin != null) {
+              return ProfileAddress(value ?? '', _pin).encode().length > 200
+                  ? 'Use a shorter address label to include the pin.'
+                  : null;
+            }
+            return navigationFieldError(k, value);
+          },
+        ),
+      if (k == 'address') ...[
+        if (_pin != null)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.location_on, color: _teal),
+            title: const Text('Address pin'),
+            subtitle: Text(ProfileAddress.coordinates(_pin!)),
+            trailing: IconButton(
+              tooltip: 'Remove pin',
+              icon: const Icon(Icons.close),
+              onPressed: _busy ? null : () => _changePin(null),
+            ),
+          ),
+        const SizedBox(height: 6),
+        OutlinedButton.icon(
+          style: panelActionStyle,
+          key: const ValueKey('pick-address'),
+          onPressed: _busy ? null : _pickAddress,
+          icon: const Icon(Icons.map_outlined),
+          label: Text(_pin == null ? 'Choose on map' : 'Move pin on map'),
+        ),
+        const Text(
+          'Map tiles may reveal the area. The pin is saved only when you save this profile.',
+          style: TextStyle(fontSize: 13, color: Color(0xff405f62)),
+        ),
+      ],
+    ],
+  ];
+
   @override
   Widget build(BuildContext context) {
     final user = widget.store.session;
     return Scaffold(
+      backgroundColor: const Color(0xffedf5f4),
       appBar: AppBar(
         title: const Text('Navigation profile'),
         backgroundColor: _ink,
@@ -348,241 +429,205 @@ class _NavigationProfilePageState extends State<NavigationProfilePage> {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(14),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
+              constraints: const BoxConstraints(maxWidth: 1060),
               child: Form(
                 key: _form,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      user.name,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Mobility profile: ${profiles[user.profile] ?? "Choose one in Edit profile"}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: _teal,
+                    Container(
+                      decoration: BoxDecoration(
+                        color: _ink,
+                        borderRadius: BorderRadius.circular(20),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Edit your name and default mobility profile in Account → Edit profile.',
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user.name,
+                            style: const TextStyle(
+                              fontSize: 23,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Mobility profile: ${profiles[user.profile] ?? "Choose one in Edit profile"}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xff96eadc),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'To change your name or mobility profile, open Account and choose Edit profile.',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 16),
                     if (_busy)
                       const LinearProgressIndicator(
                         semanticsLabel: 'Updating navigation profile',
                       ),
-                    if (_loaded) ...[
-                      const Text(
-                        'Your address and contact details stay in your account. Choosing a disability type does not change your routes.',
-                      ),
-                      for (final k in _fields.keys) ...[
-                        const SizedBox(height: 14),
-                        if (k == 'emergency_name') ...[
-                          Text(
-                            'Emergency contact',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const Text(
-                            'Ask before saving their details. No message is sent.',
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                        if (k == 'disability_type')
-                          DisabilityChoice(
-                            value: _inputs[k]!.text,
-                            onChanged: _busy
-                                ? null
-                                : (value) {
-                                    setState(() {
-                                      _inputs[k]!.text = value;
-                                      _dirty = true;
-                                      _error = null;
-                                    });
-                                  },
-                          )
-                        else
-                          TextFormField(
-                            key: ValueKey('nav-$k'),
-                            controller: _inputs[k],
-                            enabled: !_busy,
-                            maxLength: _fields[k]!.$2,
-                            keyboardType: k.endsWith('phone')
-                                ? TextInputType.phone
-                                : TextInputType.text,
-                            textInputAction: k == 'emergency_phone'
-                                ? TextInputAction.done
-                                : TextInputAction.next,
-                            autocorrect: false,
-                            enableSuggestions: false,
-                            decoration: InputDecoration(
-                              labelText: k == 'address' && _pin != null
-                                  ? 'Address label (optional)'
-                                  : _fields[k]!.$1,
-                              counterText: '',
-                              border: const OutlineInputBorder(),
-                              errorMaxLines: 3,
+                    if (_loaded)
+                      AdaptivePanels(
+                        first: DetailPanel(
+                          children: [
+                            const PanelTitle(
+                              Icons.person_outline,
+                              'Your details',
                             ),
-                            onChanged: (_) => _markChanged(),
-                            validator: (value) {
-                              if (k == 'address' && _pin != null) {
-                                return ProfileAddress(
-                                          value ?? '',
-                                          _pin,
-                                        ).encode().length >
-                                        200
-                                    ? 'Use a shorter address label to include the pin.'
-                                    : null;
-                              }
-                              return navigationFieldError(k, value);
-                            },
-                          ),
-                        if (k == 'address') ...[
-                          if (_pin != null)
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: const Icon(
-                                Icons.location_on,
-                                color: _teal,
+                            const SizedBox(height: 10),
+                            const Text(
+                              'Your address and contact details stay in your account. Choosing a disability type does not change your routes.',
+                            ),
+                            ..._fieldsFor(emergency: false),
+                          ],
+                        ),
+                        second: DetailPanel(
+                          children: [
+                            const PanelTitle(
+                              Icons.contact_phone_outlined,
+                              'Emergency contact',
+                            ),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'Ask before saving their details. No message is sent.',
+                            ),
+                            ..._fieldsFor(emergency: true),
+                            const Divider(height: 36),
+                            const PanelTitle(
+                              Icons.place_outlined,
+                              'Favourite destination',
+                            ),
+                            const SizedBox(height: 14),
+                            if (!_available)
+                              const Text(
+                                'Saved point unavailable. Remove it or choose another point.',
                               ),
-                              title: const Text('Address pin'),
-                              subtitle: Text(ProfileAddress.coordinates(_pin!)),
-                              trailing: IconButton(
-                                tooltip: 'Remove pin',
-                                icon: const Icon(Icons.close),
-                                onPressed: _busy
+                            if (_names.isEmpty)
+                              const Text(
+                                'Campus points unavailable. Reopen this page to try again.',
+                              ),
+                            DropdownButtonFormField<int>(
+                              key: ValueKey('nav-place-$_favorite-$_area'),
+                              isExpanded: true,
+                              initialValue: _available
+                                  ? (_favorite ?? 0)
+                                  : null,
+                              decoration: const InputDecoration(
+                                labelText: 'Campus point (optional)',
+                              ),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: 0,
+                                  child: Text('No favourite'),
+                                ),
+                                for (final p in _names.entries)
+                                  DropdownMenuItem(
+                                    value: p.key,
+                                    child: Text(
+                                      p.value,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: _busy
+                                  ? null
+                                  : (id) {
+                                      setState(() {
+                                        _favorite = id == 0 ? null : id;
+                                        _area = _favorite == null
+                                            ? null
+                                            : widget.area;
+                                        _dirty = true;
+                                        _error = null;
+                                      });
+                                    },
+                            ),
+                          ],
+                        ),
+                      ),
+                    Align(
+                      alignment: Alignment.center,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 520),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (_profileNotice != null &&
+                                !_dirty &&
+                                !_busy &&
+                                _error == null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 12),
+                                child: Semantics(
+                                  liveRegion: true,
+                                  child: Text(
+                                    _profileNotice!,
+                                    style: const TextStyle(
+                                      color: _teal,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (_error != null)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                                child: Semantics(
+                                  liveRegion: true,
+                                  child: Text(
+                                    _error!,
+                                    style: const TextStyle(
+                                      color: Color(0xff922020),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (!_loaded && !_busy)
+                              OutlinedButton(
+                                style: panelActionStyle,
+                                onPressed: () => _run(),
+                                child: const Text('Try again'),
+                              ),
+                            if (_loaded) ...[
+                              const SizedBox(height: 16),
+                              FilledButton(
+                                style: panelActionStyle,
+                                key: const ValueKey('save-navigation'),
+                                onPressed:
+                                    _busy || !_available || (_saved && !_dirty)
                                     ? null
-                                    : () => _changePin(null),
+                                    : _save,
+                                child: Text(
+                                  _saved && !_dirty
+                                      ? 'Saved to account'
+                                      : 'Save navigation profile',
+                                ),
                               ),
-                            ),
-                          const SizedBox(height: 6),
-                          OutlinedButton.icon(
-                            key: const ValueKey('pick-address'),
-                            onPressed: _busy ? null : _pickAddress,
-                            icon: const Icon(Icons.map_outlined),
-                            label: Text(
-                              _pin == null
-                                  ? 'Choose on map'
-                                  : 'Move pin on map',
-                            ),
-                          ),
-                          const Text(
-                            'Map tiles may reveal the area. The pin is saved only when you save this profile.',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Color(0xff405f62),
-                            ),
-                          ),
-                        ],
-                      ],
-                      const SizedBox(height: 18),
-                      Text(
-                        'Favourite destination',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 6),
-                      if (!_available)
-                        const Text(
-                          'Saved point unavailable. Remove it or choose another point.',
-                        ),
-                      if (_names.isEmpty)
-                        const Text(
-                          'Campus points unavailable. Reopen this page to try again.',
-                        ),
-                      DropdownButtonFormField<int>(
-                        key: ValueKey('nav-place-$_favorite-$_area'),
-                        isExpanded: true,
-                        initialValue: _available ? (_favorite ?? 0) : null,
-                        decoration: const InputDecoration(
-                          labelText: 'Campus point (optional)',
-                        ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: 0,
-                            child: Text('No favourite'),
-                          ),
-                          for (final p in _names.entries)
-                            DropdownMenuItem(
-                              value: p.key,
-                              child: Text(
-                                p.value,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: _busy
-                            ? null
-                            : (id) {
-                                setState(() {
-                                  _favorite = id == 0 ? null : id;
-                                  _area = _favorite == null
-                                      ? null
-                                      : widget.area;
-                                  _dirty = true;
-                                  _error = null;
-                                });
-                              },
-                      ),
-                    ],
-                    if (_profileNotice != null &&
-                        !_dirty &&
-                        !_busy &&
-                        _error == null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            _profileNotice!,
-                            style: const TextStyle(
-                              color: _teal,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+                              if (_saved)
+                                TextButton(
+                                  onPressed: _busy ? null : _clear,
+                                  child: const Text(
+                                    'Remove navigation details',
+                                  ),
+                                ),
+                            ],
+                          ],
                         ),
                       ),
-                    if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            _error!,
-                            style: const TextStyle(color: Color(0xff922020)),
-                          ),
-                        ),
-                      ),
-                    if (!_loaded && !_busy)
-                      OutlinedButton(
-                        onPressed: () => _run(),
-                        child: const Text('Try again'),
-                      ),
-                    if (_loaded) ...[
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        key: const ValueKey('save-navigation'),
-                        onPressed: _busy || !_available || (_saved && !_dirty)
-                            ? null
-                            : _save,
-                        child: Text(
-                          _saved && !_dirty
-                              ? 'Saved to account'
-                              : 'Save navigation profile',
-                        ),
-                      ),
-                      if (_saved)
-                        TextButton(
-                          onPressed: _busy ? null : _clear,
-                          child: const Text('Remove navigation details'),
-                        ),
-                    ],
+                    ),
                   ],
                 ),
               ),
