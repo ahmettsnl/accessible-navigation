@@ -1,19 +1,35 @@
 import 'package:material_ui/material_ui.dart';
 import '../fiu_pilot/api.dart';
 
-Future<bool> confirmEstimate(BuildContext context, String profile) async =>
+Future<bool> confirmEstimate(
+  BuildContext context,
+  String profile, {
+  bool afterMissingData = false,
+}) async =>
     await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         scrollable: true,
-        title: const Text('Compare estimated routes?'),
-        content: Text(
-          '${profiles[profile]} · For planning only.\n\n'
-          'This comparison can include paths with unknown clear width or wheelchair access. '
-          'The terrain model may miss kerbs, ramps and short steep sections. '
-          'Approved closures are checked when you request it.\n\n'
-          'Do not use this estimate for navigation. GPS tracking is unavailable.',
+        title: Text(
+          afterMissingData
+              ? 'Accessibility data is incomplete'
+              : 'Compare estimated routes?',
         ),
+        content: afterMissingData
+            ? Text(
+                'We could not confirm a route for ${profiles[profile]} with your settings. '
+                'Would you like to compare estimated routes?\n\n'
+                'The model may miss kerbs, ramps or steep sections. Path width and wheelchair access may be unknown. '
+                'We check approved closures again when you request an estimate.\n\n'
+                'For planning only. Do not use for navigation. No GPS guidance.',
+              )
+            : Text(
+                '${profiles[profile]} · For planning only.\n\n'
+                'This comparison can include paths with unknown clear width or wheelchair access. '
+                'The terrain model may miss kerbs, ramps and short steep sections. '
+                'Approved closures are checked when you request it.\n\n'
+                'Do not use this estimate for navigation. GPS tracking is unavailable.',
+              ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -22,7 +38,9 @@ Future<bool> confirmEstimate(BuildContext context, String profile) async =>
           FilledButton(
             key: const ValueKey('confirmEstimate'),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Show estimates'),
+            child: Text(
+              afterMissingData ? 'Show estimated routes' : 'Show estimates',
+            ),
           ),
         ],
       ),

@@ -913,19 +913,46 @@ class _PilotPageState extends State<PilotPage> {
     change(() => preferences = next);
   }
 
-  Future<void> _askEstimate() async {
+  bool get _manualEstimateAllowed =>
+      isPilot &&
+      start != null &&
+      end != null &&
+      start != end &&
+      !_gpsOrigin &&
+      gpsNote == null &&
+      _position == null &&
+      journey == null;
+
+  Future<void> _askEstimate({bool afterMissingData = false}) async {
+    if (busy ||
+        !_manualEstimateAllowed ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     final revision = routeRevision;
-    if (!await confirmEstimate(context, profile)) return;
+    final session = sessionRevision;
+    final reports = widget.reportRevision;
+    final request = obstacleRequest;
+    final accepted = await confirmEstimate(
+      context,
+      profile,
+      afterMissingData: afterMissingData,
+    );
     if (!mounted ||
         busy ||
         revision != routeRevision ||
-        _gpsOrigin ||
-        gpsNote != null ||
-        _position != null ||
-        journey != null) {
+        session != sessionRevision ||
+        reports != widget.reportRevision ||
+        request != obstacleRequest ||
+        !_manualEstimateAllowed ||
+        ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
-    await calculate(estimate: true);
+    if (accepted) {
+      await calculate(estimate: true);
+    } else if (afterMissingData) {
+      setState(() => error = const IncompleteAccessData().message);
+    }
   }
 
   Future<void> calculate({bool compare = false, bool estimate = false}) async {
@@ -942,6 +969,8 @@ class _PilotPageState extends State<PilotPage> {
     final session = sessionRevision;
     final revision = widget.reportRevision;
     final request = obstacleRequest;
+    final canOffer = !estimate && !compare && _manualEstimateAllowed;
+    var offerEstimate = false;
     try {
       if (estimate) {
         final data = await api.estimates(
@@ -1006,7 +1035,8 @@ class _PilotPageState extends State<PilotPage> {
           requested == profile &&
           revision == widget.reportRevision &&
           request == obstacleRequest) {
-        setState(() => error = explain(e));
+        offerEstimate = canOffer && e is IncompleteAccessData;
+        if (!offerEstimate) setState(() => error = explain(e));
       }
     } finally {
       if (mounted) {
@@ -1022,6 +1052,7 @@ class _PilotPageState extends State<PilotPage> {
         });
       }
     }
+    if (offerEstimate) await _askEstimate(afterMissingData: true);
   }
 
   Widget comparePanel(Journey current) {
@@ -2136,26 +2167,6 @@ class _PilotPageState extends State<PilotPage> {
             ),
           if (result == null) ...[
             routeFields(),
-            if (isPilot &&
-                start != null &&
-                end != null &&
-                start != end &&
-                !_gpsOrigin &&
-                gpsNote == null &&
-                _position == null) ...[
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                key: const ValueKey('estimateRoute'),
-                onPressed: busy ? null : _askEstimate,
-                icon: const Icon(Icons.terrain_outlined),
-                label: const Text('Compare estimated routes'),
-              ),
-              const Text(
-                'Optional model preview · Access unverified',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Color(0xff794900)),
-              ),
-            ],
             const SizedBox(height: 10),
             if (!_gpsOrigin)
               OutlinedButton.icon(
@@ -2267,6 +2278,13 @@ class _PilotPageState extends State<PilotPage> {
               icon: const Icon(Icons.accessible),
               label: const Text('FIU building access · Not verified'),
               onPressed: () => showFiuAccess(context, profile: profile),
+            ),
+          if (_manualEstimateAllowed)
+            TextButton.icon(
+              key: const ValueKey('estimateRoute'),
+              onPressed: busy ? null : _askEstimate,
+              icon: const Icon(Icons.alt_route),
+              label: const Text('Compare estimated routes'),
             ),
           if (isPilot && points.isNotEmpty)
             TextButton.icon(

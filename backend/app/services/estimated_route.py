@@ -60,7 +60,7 @@ def _match(node):
     return None
 
 
-def _evaluate(edge, pair, prefs, data, multiplier):
+def _eligible_grade(edge, pair, prefs, data, multiplier):
     length = edge.distance
     expected = LENGTHS.get(pair)
     if expected is None or not isfinite(length) or abs(length - expected) > 0.05:
@@ -83,6 +83,11 @@ def _evaluate(edge, pair, prefs, data, multiplier):
              100 * abs(POINTS[a][2] - POINTS[b][2]) / length)
     if prefs.max_slope is not None and grade > prefs.max_slope:
         return None
+    return grade
+
+
+def _score(edge, prefs, data, multiplier, grade):
+    length = edge.distance
     terrain = length * GRADE_WEIGHT[data.profile] * grade**2 if prefs.avoid_steep_slopes else 0
     surface = (edge.surface_type or "").strip().lower()
     rough = 0
@@ -96,9 +101,8 @@ def _evaluate(edge, pair, prefs, data, multiplier):
                 short_sections=int(length < 30))
 
 
-def estimate_routes(db, data: EstimateRequest):
-    if not data.acknowledge_unverified:
-        raise HTTPException(400, "Acknowledge the unverified preview first")
+def _study_links(db, data: RouteRequest):
+    """Share eligibility checks. No route scoring or user-facing path here."""
     start, end = data.start_node_id, data.end_node_id
     if start == end:
         raise HTTPException(400, "Select different points")
@@ -123,15 +127,62 @@ def estimate_routes(db, data: EstimateRequest):
     pairs = {e.id: frozenset((ids[e.start_node_id], ids[e.end_node_id])) for e in edges}
     parallel = Counter(pairs.values())
     prefs = get_accessibility_preferences(data.profile, data.preferences)
-    graph = {i: [] for i in ids}
-    metrics = {}
+    links = []
     for e in edges:
         key = pairs[e.id]
         if parallel[key] != 1:
             continue
-        part = _evaluate(e, key, prefs, data, impacts.get(e.id, 1.0))
-        if part is None:
-            continue
+        multiplier = impacts.get(e.id, 1.0)
+        grade = _eligible_grade(e, key, prefs, data, multiplier)
+        if grade is not None:
+            links.append((e, multiplier, grade))
+    return ids, links, prefs, reports
+
+
+def missing_access_data(db, data: RouteRequest) -> bool:
+    """Check connectivity only. Never invent consent or return a path."""
+    if data.start_node_id == data.end_node_id:
+        return False
+    try:
+        ids, links, prefs, _ = _study_links(db, data)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return False
+        raise
+    # A disconnected graph or a hard exclusion alone must not trigger an offer.
+    neighbors = {i: [] for i in ids}
+    for edge, _, _ in links:
+        missing = bool(assess_edge(edge, data.profile, prefs).missing)
+        a, b = edge.start_node_id, edge.end_node_id
+        neighbors[a].append((b, missing))
+        if edge.is_bidirectional:
+            neighbors[b].append((a, missing))
+
+    def connected(include_unknown):
+        seen = {data.start_node_id}
+        pending = [data.start_node_id]
+        while pending:
+            for target, missing in neighbors[pending.pop()]:
+                if target in seen or (missing and not include_unknown):
+                    continue
+                if target == data.end_node_id:
+                    return True
+                seen.add(target)
+                pending.append(target)
+        return False
+
+    return connected(True) and not connected(False)
+
+
+def estimate_routes(db, data: EstimateRequest):
+    if not data.acknowledge_unverified:
+        raise HTTPException(400, "Acknowledge the unverified preview first")
+    start, end = data.start_node_id, data.end_node_id
+    ids, links, prefs, reports = _study_links(db, data)
+    graph = {i: [] for i in ids}
+    metrics = {}
+    for e, multiplier, grade in links:
+        part = _score(e, prefs, data, multiplier, grade)
         metrics[e.id] = part
         link = dict(edge=e, distance=e.distance, cost=part["cost"])
         graph[e.start_node_id].append(dict(link, neighbor=e.end_node_id))
