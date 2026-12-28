@@ -511,6 +511,13 @@ class _RouteWatchPageState extends State<RouteWatchPage>
                           'GPS runs only on this screen. Readings are checked on this device. Only an explicit recalculation sends a reading to the route server.',
                         ),
                         const SizedBox(height: 8),
+                        if (kIsWeb)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              'Allow location for this site and keep this tab visible. A computer may give only an approximate position.',
+                            ),
+                          ),
                         FilledButton.icon(
                           onPressed: _start,
                           icon: const Icon(Icons.my_location),

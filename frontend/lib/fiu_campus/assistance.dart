@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -78,7 +80,11 @@ class AssistancePage extends StatefulWidget {
     this.readContact,
     this.readFix,
     this.openApp,
+    this.browserMode = kIsWeb,
+    this.copyDraft,
   });
+  final bool browserMode;
+  final Future<void> Function(String)? copyDraft;
   final ContactReader? readContact;
   final LocationReader? readFix;
   final Future<bool> Function(Uri)? openApp;
@@ -214,6 +220,44 @@ class _AssistancePageState extends State<AssistancePage>
     }
   }
 
+  Future<void> _copyMessage() async {
+    if (!widget.browserMode || opening || locating) {
+      return;
+    }
+    final selected = pin;
+    if (selected != null && !_fresh(selected)) {
+      _clearPin('Location expired. Check the draft and try again.');
+      return;
+    }
+    final value = helpMessage(selected);
+    final version = revision;
+    setState(() {
+      opening = true;
+      outcome = null;
+    });
+    String message;
+    try {
+      final copy = widget.copyDraft;
+      if (copy == null) {
+        await Clipboard.setData(ClipboardData(text: value));
+      } else {
+        await copy(value);
+      }
+      message = 'Draft copied. Paste it into your messaging app to send it.';
+    } catch (_) {
+      message = 'Clipboard unavailable. Select the message above and copy it manually.';
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      opening = false;
+      if (revision == version) {
+        outcome = message;
+      }
+    });
+  }
+
   Future<void> _launch(bool sms) async {
     final number = helpNumber(phone.text);
     if (number == null || opening || (sms && locating)) {
@@ -287,9 +331,7 @@ class _AssistancePageState extends State<AssistancePage>
     }
     setState(() {
       opening = false;
-      outcome = ok
-          ? 'App requested. No call or delivery is confirmed here.'
-          : 'Could not open the app. Use the number or copy the draft manually.';
+      outcome = ok ? 'App requested. No call or delivery is confirmed here.' : 'Could not open the app. Use the number or copy the draft manually.';
     });
   }
 
@@ -397,6 +439,28 @@ class _AssistancePageState extends State<AssistancePage>
                           ),
                           const SizedBox(height: 6),
                           SelectableText(helpMessage(pin)),
+                          if (widget.browserMode) ...[
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Calls and SMS need a compatible app. You can also copy this draft and paste it into a message.',
+                            ),
+                            if (pin != null)
+                              const Text(
+                                'The clipboard may keep your location after the preview expires.',
+                              ),
+                            OutlinedButton.icon(
+                              key: const ValueKey('copyWebDraft'),
+                              onPressed: locating || opening
+                                  ? null
+                                  : _copyMessage,
+                              icon: const Icon(Icons.copy_outlined),
+                              label: Text(
+                                pin == null
+                                    ? 'Copy message'
+                                    : 'Copy message with location',
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 8),
                           if (locationNote != null)
                             Semantics(

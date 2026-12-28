@@ -17,6 +17,8 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="fiu-release" content="41">
   <meta name="theme-color" content="#102E38">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="Preview routes at Final International University, explore floor plans and report barriers. Pilot only. Access is unverified.">
@@ -32,16 +34,70 @@
 
   <title>FIU Campus</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html,body{margin:0;background:#f4faf8}
+    #campus-start{position:fixed;inset:0;z-index:9999;overflow:auto;display:grid;place-items:center;
+      background:#f4faf8;color:#102e38;font:16px/1.5 system-ui,sans-serif}
+    #campus-start section{max-width:25rem;padding:24px;text-align:center}
+    #campus-start h1{font-size:clamp(1.65rem,6vw,2.1rem);margin:8px 0 4px;letter-spacing:-.04em}
+    #campus-start p{margin:8px 0;color:#36565f}
+    #campus-start progress{display:block;width:10rem;max-width:100%;margin:24px auto;accent-color:#006d5f;height:8px}
+    #campus-start [hidden]{display:none}
+    #campus-start button{margin:12px auto;border:0;background:#006d5f;color:white;font:inherit;font-weight:600;min-height:48px;padding:12px 28px;border-radius:32px;cursor:pointer}
+    #campus-start button:focus-visible{outline:3px solid #315bc0;outline-offset:4px}
+    #campus-start small{display:block;margin-top:22px;color:#52686f}
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <main id="campus-start">
+    <section>
+      <svg width="76" height="76" viewBox="0 0 80 80" aria-hidden="true">
+        <circle cx="40" cy="40" r="38" fill="#102e38"/>
+        <circle cx="40" cy="40" r="28" fill="none" stroke="#89dfce" stroke-width="1.5"/>
+        <path d="M56 20 46 46 24 60 34 34Z" fill="#8cebd2"/>
+        <path d="M56 20 46 46 34 34Z" fill="#fff"/>
+        <circle cx="40" cy="40" r="4" fill="#102e38"/>
+      </svg>
+      <h1>FIU Campus</h1>
+      <noscript>Enable JavaScript to open the campus map.</noscript>
+      <p id="campus-status" role="status" aria-live="polite"></p>
+      <progress id="campus-progress" aria-label="Starting application" hidden></progress>
+      <button type="button" id="campus-reload" hidden>Try again</button>
+      <small>Campus pilot · Paths are unverified.<br>Do not use for live navigation.</small>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const panel = document.getElementById('campus-start');
+      const status = document.getElementById('campus-status');
+      const progress = document.getElementById('campus-progress');
+      const reload = document.getElementById('campus-reload');
+      const message = 'The app could not load. Check your connection and try again.';
+      const showRetry = (text) => {
+        if (!panel.isConnected) return;
+        status.textContent = text;
+        progress.hidden = true;
+        reload.hidden = false;
+      };
+      reload.addEventListener('click', () => location.reload());
+      progress.hidden = false;
+      status.textContent = 'Opening the campus map…';
+      const timer = setTimeout(() => showRetry('Loading is taking longer than usual. You can wait or try again.'), 35000);
+      function onFailure(event) {
+        if (event.target instanceof HTMLScriptElement &&
+            /\/(flutter_bootstrap|main\.dart|canvaskit)\.js(\?|$)/.test(event.target.src)) {
+          clearTimeout(timer);
+          showRetry(message);
+        }
+      }
+      window.addEventListener('error', onFailure, true);
+      window.addEventListener('flutter-first-frame', () => {
+        clearTimeout(timer);
+        window.removeEventListener('error', onFailure, true);
+        panel.remove();
+      }, {once:true});
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
