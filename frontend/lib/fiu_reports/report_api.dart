@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
+
 import '../fiu_pilot/api.dart';
 
 const reportTypes = {
   'road_construction': 'Road construction',
   'road_damage': 'Road damage',
+  'temporary_obstacle': 'Temporary obstacle',
 };
 
 class ReportError implements Exception {
